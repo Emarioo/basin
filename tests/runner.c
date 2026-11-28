@@ -110,7 +110,8 @@ static void run_tests(TestSet* testSet, const char *directory) {
         snprintf(opath, sizeof(opath), "%s/%s.o", testSet->objdir, entry->name);
         snprintf(xpath, sizeof(xpath), "%s/%s.exe", testSet->objdir, entry->name);
 
-        const char *arguments1[] = { "-silent", "-o", opath, path, "-I", testSet->importDir, NULL };
+        // const char *arguments1[] = { "--silent", "-o", opath, path, "-I", testSet->importDir, NULL };
+        const char *arguments1[] = { "--silent", "--march", "arm", "-o", opath, path, "-I", testSet->importDir, NULL };
         const char *arguments2[] = { "-o", xpath, opath, testSet->testutil, NULL };
         const char *arguments3[] = { NULL };
 
@@ -138,10 +139,14 @@ static void run_tests(TestSet* testSet, const char *directory) {
 
         PLATFORM_RUN("basin", arguments1);
         if (result.exit_code == 0) {
-            PLATFORM_RUN("gcc", arguments2);
+            // PLATFORM_RUN("gcc", arguments2);
+            PLATFORM_RUN("arm-linux-gnueabihf-gcc", arguments2);
         }
         if (result.exit_code == 0) {
-            PLATFORM_RUN(xpath, arguments3);
+            // PLATFORM_RUN(xpath, arguments3);
+
+            const char *arguments4[] = { "-L", "/usr/arm-linux-gnueabihf", xpath, NULL };
+            PLATFORM_RUN("qemu-arm", arguments4);
         }
 
         bool passed = result.exit_code == 0;

@@ -10,5 +10,10 @@ fn test_main() {
     test_int(20 / 4, 5)
     test_int(10 % 3, 1)
 
+    // @TODO test negative operands
+    // @TODO Different sizes
+    // @TODO Zero division. Define what happens when we do. (crash, signal handler to OS i presume)
+
+
     test_end()
 }

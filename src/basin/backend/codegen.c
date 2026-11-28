@@ -5,6 +5,8 @@
 
 #include "basin/backend/x86_gen.h"
 #include "basin/backend/x86_defs.h"
+#include "basin/backend/arm_gen.h"
+#include "basin/backend/arm_defs.h"
 
 #include "basin/frontend/ast.h"
 
@@ -12,6 +14,22 @@
 
 #include <setjmp.h>
 #include <stdarg.h>
+
+
+typedef struct DataptrReloc {
+    u32         pc_offset;
+    u32         data_offset;
+    IRSectionID data_section;
+} DataptrReloc;
+
+typedef struct CodeptrReloc {
+    u32 pc_offset;
+    u32 tinycode_index;
+} CodeptrReloc;
+
+DEF_ARRAY(DataptrReloc)
+DEF_ARRAY(CodeptrReloc)
+
 
 static CodegenResult validate_platform_options(const PlatformOptions* options);
 
@@ -82,7 +100,10 @@ typedef struct {
 //      PUBLIC FUNCTIONS
 //###########################
 
+void resolve_instruction_dependencies(CodegenContext* context);
 void x86_generate(CodegenContext* context);
+void arm_generate(CodegenContext* context);
+
 
 
 CodegenResult codegen_generate_function(Compilation* compilation, const IRFunction* in_function, MachineFunction** out_function) {
@@ -111,22 +132,34 @@ CodegenResult codegen_generate_function(Compilation* compilation, const IRFuncti
     // nocheckin TODO: DO NOT HEAP ALLOC LIKE THIS, call allocator->heap_alloc
     
     
-    CodegenContext context = {};
-    context.compilation = compilation;
-    context.ir_func = in_function;
+    CodegenContext _context = {};
+    CodegenContext* context = &_context;
+    context->compilation = compilation;
+    context->ir_func = in_function;
 
     MachineFunction func = {};
     func.function_id = in_function->id;
     int index = atomic_array_push(&compilation->machine_program->functions, &func);
-    context.machine_func = atomic_array_getptr(&compilation->machine_program->functions, index);
+    context->machine_func = atomic_array_getptr(&compilation->machine_program->functions, index);
 
-    x86_generate(&context);
+    resolve_instruction_dependencies(context);
+
+    switch (compilation->target_arch) {
+        case BASIN_TARGET_ARCH_x86_64: {
+            x86_generate(context);
+        } break;
+        case BASIN_TARGET_ARCH_arm: {
+            arm_generate(context);
+        } break;
+        default: ASSERT(false);
+    }
 
     if (DUMP_INTERNAL_DATA()) {
-        dump_hex(context.machine_func->code, context.machine_func->code_len, 12);
+        // @TODO Disassemble into instructions
+        dump_hex(context->machine_func->code, context->machine_func->code_len, 12);
     }
     // on success do this
-    *out_function = context.machine_func;
+    *out_function = context->machine_func;
     PROFILE_END();
     return result;
 }
@@ -183,21 +216,37 @@ Instruction** alloc_operands(CodegenContext* context, int count) {
 int alloc_machine_register(CodegenContext* context) {
     int found = -1;
     // for (int i=ARRAY_LENGTH(context->used_machine_registers)-1;i>=0;i--) {
-    for (int i = context->max_machine_registers - 1; i >= 0; i--) {
-        if (i == X64_REG_SP || i == X64_REG_BP)
-            continue;
-        // @NOCHECKIN These don't need to be here. We don't consider register's as volatile at them moment.
-        if (i == X64_REG_A || i == X64_REG_C || i == X64_REG_D)
-            continue;
-        if (i == X64_REG_R8 || i == X64_REG_R9 || i == X64_REG_R10 || i == X64_REG_R11)
-            continue;
-        if (!context->used_machine_registers[i]) {
-            found = i;
-            break;
+    if (context->compilation->options->target_arch == BASIN_TARGET_ARCH_x86_64) {
+        for (int i = context->max_machine_registers - 1; i >= 0; i--) {
+            if (i == X64_REG_SP || i == X64_REG_BP)
+                continue;
+            // @NOCHECKIN These don't need to be here. We don't consider register's as volatile at them moment.
+            if (i == X64_REG_A || i == X64_REG_C || i == X64_REG_D)
+                continue;
+            if (i == X64_REG_R8 || i == X64_REG_R9 || i == X64_REG_R10 || i == X64_REG_R11)
+                continue;
+            if (!context->used_machine_registers[i]) {
+                found = i;
+                break;
+            }
+        }
+    } else {
+        for (int i = context->max_machine_registers - 1; i >= 0; i--) {
+            int mach_reg = i + 1;
+            if ( mach_reg == ARM_REG_FP
+              || mach_reg == ARM_REG_IP
+              || mach_reg == ARM_REG_SP
+              || mach_reg == ARM_REG_LR
+              || mach_reg == ARM_REG_PC)
+                continue;
+            if (!context->used_machine_registers[i]) {
+                found = i;
+                break;
+            }
         }
     }
-    ASSERT(found != -1);
 
+    ASSERT(found != -1);
     context->used_machine_registers[found] = true;
     return found;
 }
@@ -240,55 +289,14 @@ void add_object_relocation(CodegenContext* context, int code_offset, IRSectionID
     array_push(&context->machine_func->relocations, &rel);
 }
 
-void x86_generate(CodegenContext* context) {
-    PROFILE_START();
+
+void resolve_instruction_dependencies(CodegenContext* context) {
     const IRFunction* ir = context->ir_func;
     MachineFunction* mac = context->machine_func;
 
-    /*
-    
-        var_addr r1, [.stack + 4]
-            lea rax, [rsp + 4]
-        imm r2, 7
-            mov ecx, 7
-        var_addr r3, [.rodata + 0]
-            lea rdx, [.rodata + 0]
-            RELOCATION .rodata
-        store [r1 + 0], r3
-            mov [rax], rdx
-        store [r1 + 8], r2
-            mov [rax + 8], ecx
-        imm r1, 1
-            mov eax, 1
-        var_addr r2, [.stack + 16]
-        load r2, [r2 + 6]
-        var_addr r3, [.stack + 16]
-        load r3, [r3 + 6]
-        call main, r1, r2, r3 -> r4
-        imm r5, 5
-        ret r5
-    */
-
-    int head = 0;
-
-    CallingConvention callingConvention;
-
-    BasinTargetOS target_os = determine_os(context->compilation->options);
-    BasinTargetArch target_arch = determine_arch(context->compilation->options);
-    if (target_os == BASIN_TARGET_OS_windows && target_arch == BASIN_TARGET_ARCH_x86_64) {
-        callingConvention = CALLING_CONVENTION_winx64;
-    } else if (target_os == BASIN_TARGET_OS_linux) {
-        callingConvention = CALLING_CONVENTION_sysv;
-    } else {
-        ASSERT(false);
-    }
-
     #define APPEND_INST() context->inst_sequence[context->inst_sequence_len++] = inst
     
-    // 
-    // Compute instruction dependencies
-    // 
-
+    int head = 0;
     while (head < ir->code_len) {
         IROpcode* opcode = (IROpcode*)&ir->code[head];
         
@@ -406,6 +414,51 @@ void x86_generate(CodegenContext* context) {
             }
         }
     }
+    #undef APPEND_INST
+
+    // @TODO return failure.
+}
+
+void x86_generate(CodegenContext* context) {
+    PROFILE_START();
+    const IRFunction* ir = context->ir_func;
+    MachineFunction* mac = context->machine_func;
+
+    /*
+    
+        var_addr r1, [.stack + 4]
+            lea rax, [rsp + 4]
+        imm r2, 7
+            mov ecx, 7
+        var_addr r3, [.rodata + 0]
+            lea rdx, [.rodata + 0]
+            RELOCATION .rodata
+        store [r1 + 0], r3
+            mov [rax], rdx
+        store [r1 + 8], r2
+            mov [rax + 8], ecx
+        imm r1, 1
+            mov eax, 1
+        var_addr r2, [.stack + 16]
+        load r2, [r2 + 6]
+        var_addr r3, [.stack + 16]
+        load r3, [r3 + 6]
+        call main, r1, r2, r3 -> r4
+        imm r5, 5
+        ret r5
+    */
+
+
+    CallingConvention callingConvention;
+
+    if (context->compilation->target_os == BASIN_TARGET_OS_windows && context->compilation->target_arch == BASIN_TARGET_ARCH_x86_64) {
+        callingConvention = CALLING_CONVENTION_winx64;
+    } else if (context->compilation->target_os == BASIN_TARGET_OS_linux) {
+        callingConvention = CALLING_CONVENTION_sysv;
+    } else {
+        ASSERT(false);
+    }
+
 
     // 
     // Compute register allocations
@@ -420,11 +473,12 @@ void x86_generate(CodegenContext* context) {
 
     X86Builder _builder = {};
     _builder.function = context->machine_func;
-    switch (target_arch) {
+    switch (context->compilation->target_arch) {
         case BASIN_TARGET_ARCH_x86_64: {
             _builder.pointer_size = 8;
             context->max_machine_registers = 16;
         } break;
+        // @TODO 32-bit x86
         default: ASSERT(false);
     }
 
@@ -855,6 +909,467 @@ void x86_generate(CodegenContext* context) {
 }
 
 
+void arm_generate(CodegenContext* context) {
+
+    PROFILE_START();
+    const IRFunction* ir = context->ir_func;
+    MachineFunction* mac = context->machine_func;
+
+    BasinTargetArch target_arch = determine_arch(context->compilation->options);
+    BasinTargetOS target_os = determine_os(context->compilation->options);
+
+    // CallingConvention callingConvention;
+    // if (target_os == BASIN_TARGET_OS_linux) {
+    //     callingConvention = CALLING_CONVENTION_eabi;
+    // } else {
+    //     ASSERT(false);
+    // }
+
+    ARMBuilder _builder = {};
+    ARMBuilder* builder = &_builder;
+    _builder.function = context->machine_func;
+    switch (target_arch) {
+        case BASIN_TARGET_ARCH_arm: {
+            builder->pointer_size = 4;
+            context->max_machine_registers = 16;
+        } break;
+        default: ASSERT(false);
+    }
+
+    //
+    // Prelude
+    //
+    int extraFrameSize = 64; // @TODO +64 to make temporary space for extra arguments and temporary values. We shouldn't hardcode it.
+    int frameSize = context->ir_func->frame_size + extraFrameSize; 
+    ASSERT((frameSize & 15) == 0); // Must be 16-byte aligned
+
+
+    Array_DataptrReloc dataptr_relocs = {};
+    Array_CodeptrReloc codeptr_relocs = {};
+
+    arm_emit_push_fp_lr(builder);
+    arm_emit_sub_imm(builder, ARM_REG_SP, ARM_REG_SP, frameSize);
+    arm_emit_mov(builder, ARM_REG_FP, ARM_REG_SP);
+    
+    #undef EPILOG
+    #define EPILOG() do {                                         \
+        arm_emit_add_imm(builder, ARM_REG_SP, ARM_REG_SP, frameSize, ARM_COND_AL); \
+        arm_emit_pop_fp_lr(builder);                                  \
+        arm_emit_bx(builder, ARM_REG_LR);                             \
+        } while(0);
+
+    bool ends_with_return = false;
+    for (int inst_index=0;inst_index<context->inst_sequence_len;inst_index++) {
+        Instruction* inst = context->inst_sequence[inst_index];
+
+        switch (*inst->base) {
+            case IR_ADD:
+            case IR_SUB:
+            case IR_MUL:
+            case IR_DIV:
+            case IR_MOD: {
+                IRInstruction_op3* ir_inst = (IRInstruction_op3*)inst->base;
+                
+                int machine_in0 = context->reg_to_machine_register[ir_inst->input0].machine_register;
+                int machine_in1 = context->reg_to_machine_register[ir_inst->input1].machine_register;
+
+                inst->input0->uses--;
+                inst->input1->uses--;
+
+                int op0, op1, op2;
+                if (inst->input0->uses == 0) {
+                    int machine_out = machine_in0;
+                    
+                    if (inst->input1->uses == 0) {
+                        free_machine_register_from_ir_reg(context, ir_inst->input1);
+                    }
+
+                    context->reg_to_machine_register[ir_inst->output].machine_register = machine_out;
+                    op0 = machine_out;
+                    op1 = machine_in0;
+                    op2 = machine_in1;
+                } else if (inst->input1->uses == 0) {
+                    int machine_out = machine_in1;
+                    
+                    context->reg_to_machine_register[ir_inst->output].machine_register = machine_out;
+    
+                    op0 = machine_out;
+                    op1 = machine_in0;
+                    op2 = machine_in1;
+                } else {
+                    int machine_out = alloc_machine_register(context);
+                    context->reg_to_machine_register[ir_inst->output].machine_register = machine_out;
+    
+                    op0 = machine_out;
+                    op1 = machine_in0;
+                    op2 = machine_in1;
+                }
+
+                switch (*inst->base) {
+                    case IR_ADD: arm_emit_add(builder, op0, op1, op2); break;
+                    case IR_SUB: arm_emit_sub(builder, op0, op1, op2); break;
+                    case IR_MUL: {
+                        arm_emit_mul(builder, op0, op1, op2);
+                        // arm_emit_smull(builder, op0, temp_reg, op1, op2);
+                        // int temp_reg = alloc_machine_register(context);
+                        // free_machine_register(context, temp_reg);
+                    } break;
+                    case IR_DIV: arm_emit_sdiv(builder,  op0, op1, op2); break;
+                    case IR_MOD: {
+                        int maybe_temp_reg = op0;
+                        if (op0 == op1 || op0 == op2) {
+                            maybe_temp_reg = alloc_machine_register(context);
+                        }
+
+                        arm_emit_sdiv(builder, maybe_temp_reg, op1, op2);
+                        arm_emit_mul(builder, maybe_temp_reg, maybe_temp_reg, op2);
+                        arm_emit_sub(builder, op0, op1, maybe_temp_reg);
+
+                        if (maybe_temp_reg != op0) {
+                            free_machine_register(context, maybe_temp_reg);
+                        }
+                    } break;
+                    default: ASSERT(false);
+                }
+
+            } break;
+            case IR_ADDRESS_OF_VARIABLE: {
+                IRInstruction_address_of_variable* ir_inst = (IRInstruction_address_of_variable*)inst->base;
+                
+                if (ir_inst->section == SECTION_ID_STACK) {
+                    int machine_reg = alloc_machine_register(context);
+                    context->reg_to_machine_register[ir_inst->output].machine_register = machine_reg;
+
+                    arm_emit_add_imm(builder, machine_reg, ARM_REG_SP, ir_inst->offset + extraFrameSize, ARM_COND_AL);
+                } else {
+                    int machine_reg = alloc_machine_register(context);
+                    context->reg_to_machine_register[ir_inst->output].machine_register = machine_reg;
+
+                    u32 fixup_address;
+                    arm_emit_ldr_pc(builder, machine_reg, &fixup_address);
+                    // @TODO This differs depending on ABI, static binary or not.
+                    arm_emit_add(builder, machine_reg, ARM_REG_PC, machine_reg);
+                    
+                    DataptrReloc rel = {};
+                    rel.pc_offset = fixup_address;
+                    rel.data_section = ir_inst->section;
+                    rel.data_offset = ir_inst->offset;
+                    array_push(&dataptr_relocs, &rel);
+                    
+                    // debug("  %04x: lea reg%d, [rip+?] (requires relocation)\n", fixup_address, machine_reg);
+                }
+            } break;
+            case IR_IMM8:
+            case IR_IMM16:
+            case IR_IMM32:
+            case IR_IMM64: {
+                IRInstruction_imm8* ir_inst = (IRInstruction_imm8*)inst->base;
+                IRInstruction_imm16* ir_inst16 = (IRInstruction_imm16*)inst->base;
+                IRInstruction_imm32* ir_inst32 = (IRInstruction_imm32*)inst->base;
+                IRInstruction_imm64* ir_inst64 = (IRInstruction_imm64*)inst->base;
+                
+                // @TODO How do we know when we are done with the register?
+                //   We have limited machine registers and must free them.
+                //   If we need to keep the register values then we put onto the stack
+                //   until we need them again. To be efficient we should put the register
+                //   that is used 7 instructions from now rather than registers that are used
+                //   in the next 3. How to calculate register usage like this?
+                //   What about jumps, basic blocks, and function calls?
+
+                int machine_reg = alloc_machine_register(context);
+                context->reg_to_machine_register[ir_inst->output].machine_register = machine_reg;
+
+                int byte_size = BYTE_SIZE_OF_IR_TYPE(ir_inst->type);
+                
+                // @NOCHECKIN How to handle floats.
+
+                int imm;
+                switch (*inst->base) {
+                    case IR_IMM8: {
+                        ASSERT(byte_size >= 1);
+                        imm = (i32)ir_inst->immediate;
+                    } break;
+                    case IR_IMM16: {
+                        imm = (i32)ir_inst16->immediate;
+                    } break;
+                    case IR_IMM32: {
+                        imm = (i32)ir_inst32->immediate;
+                    } break;
+                    case IR_IMM64: {
+                        imm = (i32)ir_inst64->immediate;
+                    } break;
+                    default: ASSERT(false);
+                }
+
+                arm_emit_movw(builder, machine_reg, imm & 0xFFFF, ARM_COND_AL);
+                if((imm >> 16) != 0) {
+                    arm_emit_movt(builder, machine_reg, imm >> 16);
+                }
+
+                // switch (*inst->base) {
+                //     case IR_IMM8: {
+                //         ASSERT(byte_size >= 1);
+                //         if (IR_TYPE_IS_SIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_signext(builder, machine_reg, (i32)ir_inst->immediate);
+                //          } else if (IR_TYPE_IS_UNSIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_zeroext(builder, machine_reg, (u32)(u8)ir_inst->immediate);
+                //          } else {
+                //             ASSERT(false);
+                //          }
+                //     } break;
+                //     case IR_IMM16: {
+                //         ASSERT(byte_size >= 2);
+                //         if (IR_TYPE_IS_SIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_signext(builder, machine_reg, (i32)ir_inst16->immediate);
+                //          } else if (IR_TYPE_IS_UNSIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_zeroext(builder, machine_reg, (u32)(u16)ir_inst16->immediate);
+                //          } else {
+                //             ASSERT(false);
+                //          }
+                //     } break;
+                //     case IR_IMM32: {
+                //         ASSERT((IR_TYPE_IS_FLOAT(ir_inst->type) && byte_size == 4) ||
+                //             (!IR_TYPE_IS_FLOAT(ir_inst->type) && byte_size >= 4));
+                //          if (IR_TYPE_IS_SIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_signext(builder, machine_reg, ir_inst32->immediate);
+                //          } else if (IR_TYPE_IS_UNSIGNED(ir_inst->type)) {
+                //             x86_emit_imm32_zeroext(builder, machine_reg, ir_inst32->immediate);
+                //          } else {
+                //             ASSERT(false);
+                //          }
+                //     } break;
+                //     case IR_IMM64: {
+                //         ASSERT(byte_size == 8);
+                //         x86_emit_imm64(builder, machine_reg, ir_inst64->immediate);
+                //     } break;
+                // }
+            } break;
+            case IR_LOAD: {
+                IRInstruction_load* ir_inst = (IRInstruction_load*)inst->base;
+                
+                inst->input0->uses--;
+                ASSERT(inst->input0->uses >= 0);
+                if (inst->input0->uses == 0) {
+                    free_machine_register_from_ir_reg(context, ir_inst->memory);
+                }
+
+                int machine_reg = alloc_machine_register(context);
+                context->reg_to_machine_register[ir_inst->output].machine_register = machine_reg;
+                int machine_mem_reg = context->reg_to_machine_register[ir_inst->memory].machine_register;
+
+                arm_emit_ldr(builder, machine_reg, machine_mem_reg, ir_inst->displacement);
+            } break;
+            case IR_STORE: {
+                IRInstruction_store* ir_inst = (IRInstruction_store*)inst->base;
+                
+                int machine_src_reg = context->reg_to_machine_register[ir_inst->input].machine_register;
+                int machine_mem_reg = context->reg_to_machine_register[ir_inst->memory].machine_register;
+
+                inst->input0->uses--;
+                ASSERT(inst->input0->uses >= 0);
+                if (inst->input0->uses == 0) {
+                    free_machine_register_from_ir_reg(context, ir_inst->memory);
+                }
+                inst->input1->uses--;
+                ASSERT(inst->input1->uses >= 0);
+                if (inst->input1->uses == 0) {
+                    free_machine_register_from_ir_reg(context, ir_inst->input);
+                }
+
+                arm_emit_str(builder, machine_src_reg, machine_mem_reg, ir_inst->displacement);
+            } break;
+            case IR_CALL: {
+                IRInstruction_call* ir_inst = (IRInstruction_call*)inst->base;
+                IRFunction* callee = atomic_array_getptr(&context->compilation->program->functions, ir_inst->function_id);
+
+                // @TODO We should get callingConvention from IRFunction.
+                //   If it is specified as host then we use ABI.
+                //   If the ABI is host then we use the operating systems ABI.
+                //   If OS is host then we use the ABI of the OS when compiling.
+                
+                ASSERT(ir_inst->ret_count <= 1);
+                // ASSERT(ir_inst->arg_count <= 4);  // check if we don't support args on stack
+                ASSERT(ir_inst->arg_count <= 8); // we hardcode 64 bytes of extra stack at the start.
+
+                // @IMPORTANT THIS code is SO FLAWED that a light feather will break it if it were ice.
+
+                // @TODO Save used volatile registers (EAX...) to stack
+                //   Only those that aren't freed after they have been used as arguments.
+                // CALLING_CONVENTION_winx64
+                // CALLING_CONVENTION_sysv
+
+                int* table = NULL;
+                int from_table[8] = {};
+                int first_args = 0;
+                int max_regs = 0;
+                int extra_space = 0;
+
+
+                int table_eabi[] = {
+                    ARM_REG_R0,
+                    ARM_REG_R1,
+                    ARM_REG_R2,
+                    ARM_REG_R3,
+                };
+
+                table = table_eabi;
+                max_regs = 4;
+                extra_space = 0;
+                // switch (callingConvention) {
+                //     case CALLING_CONVENTION_winx64: {
+                //     } break;
+                //     case CALLING_CONVENTION_sysv: {
+                //         table = table_sysv;
+                //         max_regs = 6;
+                //         extra_space = 0;
+                //     } break;
+                //     default: ASSERT(false);
+                // }
+
+                first_args = ir_inst->arg_count <= max_regs ? ir_inst->arg_count : max_regs;
+
+                // int temp_reg = X64_REG_R15;
+                // ASSERT(is_machine_register_free(context, temp_reg));
+
+
+                for (int i=0;i<first_args;i++) {
+                    int ir_reg = CALL_GET_ARG(ir_inst, i);
+                    int machine_reg = context->reg_to_machine_register[ir_reg].machine_register;
+                    from_table[i] = machine_reg;
+                }
+
+                // @TODO We need to implement Artificial Registers like we had in BTB's codegen.
+                //    Artificial registers represents a lifetime of a value in a register.
+
+                // @OPTIMIZE_OUTPUT  The instruction that puts stuff in a register could put it directly onto argument stack.
+                //     May be efficient in some situations?
+                const int REGISTER_SIZE = builder->pointer_size;
+                for (int i=max_regs;i<ir_inst->arg_count;i++) {
+                    int ir_reg = CALL_GET_ARG(ir_inst, i);
+                    int machine_reg = context->reg_to_machine_register[ir_reg].machine_register;
+                    arm_emit_str(builder, machine_reg, ARM_REG_SP, extra_space + (i-max_regs) * REGISTER_SIZE);
+
+                    inst->inputs_outputs[i]->uses--;
+                    ASSERT(inst->inputs_outputs[i]->uses >= 0);
+                    if (inst->inputs_outputs[i]->uses == 0) {
+                        free_machine_register_from_ir_reg(context, ir_reg);
+                    }
+                }
+
+
+                for (int i=first_args-1;i>=0;i--) {
+                    int ir_reg = CALL_GET_ARG(ir_inst, i);
+                    int machine_reg = from_table[i];
+
+                    if (table[i] != machine_reg) {
+                    //     // The from_table and this loop makes sure we don't mix argument registers and loose values.
+                    //     // when moving them around.
+                    //     for (int j=i + 1;j<ir_inst->arg_count;j++) {
+                    //         int inner = from_table[j];
+                    //         if (table[i] == inner) {
+                    //             // @TODO AAAAAAAAAHHHHHHHHHH this only solves one move, if the in arg registers and convention table
+                    //             // are reversed from each other then it wont work!
+                    //             x86_emit_mov(builder, temp_reg, inner);
+                    //             from_table[j] = temp_reg;
+                    //             break;
+                    //         }
+                    //     }
+
+                    //     // @TODO We are potentially overwriting used registers which is why we need to save used volatile registers.
+                        arm_emit_mov(builder, table[i], machine_reg);
+                    }
+
+
+                    inst->inputs_outputs[i]->uses--;
+                    ASSERT(inst->inputs_outputs[i]->uses >= 0);
+                    if (inst->inputs_outputs[i]->uses == 0) {
+                        free_machine_register_from_ir_reg(context, ir_reg);
+                    }
+                }
+
+                u32 fixup_address;
+                arm_emit_bl_rel(builder, &fixup_address);
+                // debug("  %04x: call %s (requires relocation)\n", fixup_address, callee->name.ptr);
+
+                add_call_relocation(context, fixup_address, ir_inst->function_id);
+                
+                if (ir_inst->ret_count > 0) {
+                    int reg;
+                    if (is_machine_register_free(context, ARM_REG_R0)) {
+                        // Prefer to allocate EAX register.
+                        reg = alloc_specific_machine_register(context, ARM_REG_R0);
+                    } else {
+                        // Otherwise move EAX to allocated register.
+                        reg = alloc_machine_register(context);
+                        arm_emit_mov(builder, reg, ARM_REG_R0);
+                    }
+                    int ir_reg = CALL_GET_RET_VALUE(ir_inst, 0);
+                    context->reg_to_machine_register[ir_reg].machine_register = reg;
+                }
+
+                // @TODO Restore used volatile registers (EAX...) from stack
+
+            } break;
+            case IR_RET: {
+                IRInstruction_ret* ir_inst = (IRInstruction_ret*)inst->base;
+                
+                // @TODO Do stuff based on function's calling convention.
+                //    Pretty much all calling convention return value in EAX but want
+                //    something here that shows that we have thought about it.
+
+                if (ir_inst->ret_count == 0) {
+                    // nothing
+                } else if (ir_inst->ret_count == 1) {
+                    inst->inputs_outputs[0]->uses--;
+                    ASSERT(inst->inputs_outputs[0]->uses >= 0);
+                    if (inst->inputs_outputs[0]->uses == 0) {
+                        free_machine_register_from_ir_reg(context, ir_inst->operands[0]);
+                    }
+                    
+                    int machine_reg = context->reg_to_machine_register[ir_inst->operands[0]].machine_register;
+
+                    if (ARM_REG_R0 != machine_reg) {
+                        // @TODO Optimize register allocation so that we'll put it in register EAX and don't need this move, most of the time.
+                        arm_emit_mov(builder, ARM_REG_R0, machine_reg);
+                    }
+                } else {
+                    ASSERT((false, "ARM gen can't handle multiple return values"));
+                }
+
+                EPILOG();
+                ends_with_return = true;
+            } break;
+            default: {
+                ends_with_return = false;
+            } break;
+        }
+
+    }
+
+    if (!ends_with_return) {
+        EPILOG();
+    }
+
+
+    for(int i=0;i<array_size(&dataptr_relocs);i++) {
+        DataptrReloc* rel = array_getptr(&dataptr_relocs, i);
+
+        i32 disp32_offset = arm_get_pc(builder);
+        // arm_emit4(builder, (u32)rel->data_offset); // do this when absolute?
+        arm_emit4(builder, disp32_offset - rel->pc_offset - 12); // Trial and error to find this value.
+        arm_set_imm12(builder, rel->pc_offset, disp32_offset - rel->pc_offset - 8);
+        add_object_relocation(context, disp32_offset, rel->data_section, rel->data_offset);
+    }
+
+    // @TODO Memory leak if we return early or get an error and do setjmp in parent call.
+    array_cleanup(&dataptr_relocs);
+    array_cleanup(&codeptr_relocs);
+
+
+
+    PROFILE_END();
+}
+
 
 
 // static CodegenResult validate_platform_options(const PlatformOptions* options) {
@@ -894,7 +1409,7 @@ const char* platform_string(const PlatformOptions* options) {
 const char* cpu_kind_string(CPUKind kind) {
     switch(kind) {
         case CPU_x86:    return "x86";
-        case CPU_x86_64: return "x86";
+        case CPU_x86_64: return "x86_64";
         case CPU_ARM:    return "ARM";
         case CPU_ARMv6:  return "ARMv6";
         case CPU_none:   break;

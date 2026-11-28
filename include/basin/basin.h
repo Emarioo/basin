@@ -32,7 +32,7 @@ typedef enum {
 } BasinError;
 
 typedef enum {
-    BASIN_TARGET_ARCH_host,
+    BASIN_TARGET_ARCH_host, // chosen based on the computer that does the compiling
     BASIN_TARGET_ARCH_i386,
     BASIN_TARGET_ARCH_x86_64,
     BASIN_TARGET_ARCH_arm,
@@ -41,14 +41,14 @@ typedef enum {
 } BasinTargetArch;
 
 typedef enum {
-    BASIN_TARGET_FORMAT_host,
-    BASIN_TARGET_FORMAT_ELF,
-    BASIN_TARGET_FORMAT_COFF,
+    BASIN_TARGET_FORMAT_host, // chsone based on OS
+    BASIN_TARGET_FORMAT_elf,
+    BASIN_TARGET_FORMAT_coff,
     BASIN_TARGET_FORMAT_COUNT,
 } BasinTargetFormat;
 
 typedef enum {
-    BASIN_TARGET_OS_host,
+    BASIN_TARGET_OS_host, // chosen based on the computer that does the compiling
     BASIN_TARGET_OS_none,
     BASIN_TARGET_OS_windows,
     BASIN_TARGET_OS_linux,
@@ -56,11 +56,13 @@ typedef enum {
 } BasinTargetOS;
 
 typedef enum {
-    BASIN_TARGET_ABI_host,
+    BASIN_TARGET_ABI_host, // chosen based on OS
     BASIN_TARGET_ABI_msx64, // Microsoft x64 calling convention
     BASIN_TARGET_ABI_sysv,
     BASIN_TARGET_ABI_eabi,
+    BASIN_TARGET_ABI_eabihf, // hard float
     BASIN_TARGET_ABI_COUNT,
+    BASIN_TARGET_ABI_INVALID,
 } BasinTargetABI;
 
 typedef enum {

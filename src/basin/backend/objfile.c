@@ -36,13 +36,11 @@ bool generate_object_file(Compilation* compilation) {
     context.machine_program = compilation->machine_program;
     context.ir_program = compilation->program;
 
-    BasinTargetFormat format = determine_format(compilation->options);
-
-    switch (format) {
-        case BASIN_TARGET_FORMAT_COFF: {
+    switch (compilation->target_format) {
+        case BASIN_TARGET_FORMAT_coff: {
             generate_coff(&context);
         } break;
-        case BASIN_TARGET_FORMAT_ELF: {
+        case BASIN_TARGET_FORMAT_elf: {
             generate_elf(&context);
         } break;
         default:
@@ -806,27 +804,45 @@ void generate_elf(ObjectContext* context) {
             int rel_type = 0;
             int symbolIndex = 0;
             // TODO: 64-bit ARM
-            ASSERT(target_arch == BASIN_TARGET_ARCH_x86_64);
+            // ASSERT(target_arch == BASIN_TARGET_ARCH_x86_64);
             switch (rel->type) {
                 case RELOCATION_TYPE_FUNCTION: {
-                    if(target_arch == BASIN_TARGET_ARCH_arm) {
-                        rel_type = R_ARM_ABS32;
-                    } else {
-                        rel_type = R_X86_64_PC32;
+                    switch (target_arch) {
+                        case BASIN_TARGET_ARCH_x86_64: {
+                            rel_type = R_X86_64_PC32;
+                            symbolIndex = symbol_index_start_of_functions + rel->function_id;
+                            ELF_SET(&rela, r_addend, -4);
+                        } break;
+                        case BASIN_TARGET_ARCH_arm: {
+                            // rel_type = R_ARM_ABS32;
+                            rel_type = R_ARM_CALL;
+                            symbolIndex = symbol_index_start_of_functions + rel->function_id;
+                            // ELF_SET(&rela, r_addend, -8);
+                            // ELF_SET(&rela, r_addend, -2);
+                            // ELF_SET(&rela, r_addend, 0);
+                        } break;
+                        default: ASSERT(false);
                     }
-                    symbolIndex = symbol_index_start_of_functions + rel->function_id;
-                    ELF_SET(&rela, r_addend, -4);
                 } break;
                 case RELOCATION_TYPE_DATA_OBJECT: {
-                    if(target_arch == BASIN_TARGET_ARCH_arm) {
-                        rel_type = R_ARM_ABS32;
-                    } else {
-                        rel_type = R_X86_64_PC32;
+                    switch (target_arch) {
+                        case BASIN_TARGET_ARCH_x86_64: {
+                            rel_type = R_X86_64_PC32; 
+                            symbolIndex = IR_SECTION_TO_SYMBOL_INDEX(rel->section_id);
+                            size_t offsetIntoSection = rel->value_offset;
+                            ELF_SET(&rela, r_addend, offsetIntoSection - 4);
+                        } break;
+                        case BASIN_TARGET_ARCH_arm: {
+                            rel_type = R_ARM_REL32;
+                            // rel_type = R_ARM_ABS32;
+                            symbolIndex = IR_SECTION_TO_SYMBOL_INDEX(rel->section_id);
+                            size_t offsetIntoSection = rel->value_offset;
+                            ELF_SET(&rela, r_addend, offsetIntoSection);
+                        } break;
+                        default: ASSERT(false);
                     }
-                    symbolIndex = IR_SECTION_TO_SYMBOL_INDEX(rel->section_id);
-                    size_t offsetIntoSection = rel->value_offset;
-                    ELF_SET(&rela, r_addend, offsetIntoSection - 4);
                 } break;
+                default: ASSERT(false);
             }
             if(small_elf) {
                 ELF_SET(&rela, r_info, ELF32_R_INFO(symbolIndex, rel_type));

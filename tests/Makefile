@@ -52,7 +52,8 @@ $(RUNNER): $(TEST_ROOT)/runner.c | $(BASIN_ROOT)/bin
 
 
 $(OBJDIR)/testutil.o: $(TEST_ROOT)/testutil.c | $(OBJDIR)
-	$(SILENT) $(CC) -c $(CFLAGS) -o $@ $^
+#	$(SILENT) $(CC) -c $(CFLAGS) -o $@ $^
+	$(SILENT) arm-linux-gnueabihf-gcc -marm -c $(CFLAGS) -o $@ $^
 
 
 $(BASIN_ROOT)/bin $(OBJDIR):

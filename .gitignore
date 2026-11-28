@@ -5,11 +5,15 @@ obj
 releases
 
 *.o
+*.a
+*.so
+*.elf
+*.obj
 *.ilk
 *.lib
 *.dll
-*.a
-*.so
 *.exe
 *.dis
+*.sym
+*.dat
 *.log

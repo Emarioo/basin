@@ -105,6 +105,14 @@ Compilation* driver_create_compilation(Driver* driver, const BasinCompileOptions
     comp->driver  = driver;
     comp->options = options;
 
+    
+    comp->target_arch   = determine_arch(options);
+    comp->target_os     = determine_os(options);
+    comp->target_abi    = determine_abi(options);
+    comp->target_format = determine_target_format(options);
+    comp->debug_format  = determine_debug_format(options);
+
+
     for (int i=0;i<options->import_dirs_len;i++) {
         string s = string_clone_cptr(options->import_dirs[i]);
         string_good_slashes(&s);

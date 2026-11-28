@@ -303,7 +303,7 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
             }
             log__printf("WARNING: Currently ignoring -L, to be implemented\n");
             argi++;
-        } else if(!strcmp(arg, "-debug")) {
+        } else if(!strcmp(arg, "--debug")) {
             options->debug_flags |= BASIN_DEBUG_FLAG_full;
         } else if(!strncmp(arg, "-debug=", strlen("-debug="))) {
             value = arg + strlen("-debug=");
@@ -317,7 +317,7 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
 
-        DEF_ARG_CHOICE("-dformat", "Missing debug format after '%s'. Formats: dwarf,pdb (pdb is not supported yet)\n")
+        DEF_ARG_CHOICE("--dformat", "Missing debug format after '%s'. Formats: dwarf,pdb (pdb is not supported yet)\n")
             
             if (!strcmp(value, "dwarf")) {
                 options->debug_format = BASIN_DEBUG_FORMAT_dwarf;
@@ -328,7 +328,7 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
 
-       DEF_ARG_CHOICE("-type", "Missing binary type after '%s'. Types: obj,lib,dyn,exe\n")
+       DEF_ARG_CHOICE("--type", "Missing binary type after '%s'. Types: obj,lib,dyn,exe\n")
             
             if (!strcmp(value, "none")) {
                 options->binary_output_type = BASIN_BINARY_none;
@@ -345,18 +345,18 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
     
-        DEF_ARG_CHOICE("-mformat", "Missing file format after '%s'. Formats: elf,coff\n")
+        DEF_ARG_CHOICE("--mformat", "Missing file format after '%s'. Formats: elf,coff\n")
         
             if (!strcmp(value, "elf")) {
-                options->target_format = BASIN_TARGET_FORMAT_ELF;
+                options->target_format = BASIN_TARGET_FORMAT_elf;
             } else if (!strcmp(value, "coff")) {
-                options->target_format = BASIN_TARGET_FORMAT_COFF;
+                options->target_format = BASIN_TARGET_FORMAT_coff;
             } else {
                 FORMAT_ERROR(result, BASIN_INVALID_COMPILE_OPTIONS, "Unknown file format '%s'. Formats: elf,coff\n", value);
                 return result;
             }
 
-        DEF_ARG_CHOICE("-mos", "Missing OS after '%s'. OSes: windows,linux\n")
+        DEF_ARG_CHOICE("--mos", "Missing OS after '%s'. OSes: windows,linux\n")
         
             if (!strcmp(value, "windows")) {
                 options->target_os = BASIN_TARGET_OS_windows;
@@ -367,7 +367,7 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
   
-        DEF_ARG_CHOICE("-mabi", "Missing ABI after '%s'. ABIs: msx64,sysv,eabi\n")
+        DEF_ARG_CHOICE("--mabi", "Missing ABI after '%s'. ABIs: msx64,sysv,eabi\n")
         
             if (!strcmp(value, "msx64")) {
                 options->target_abi = BASIN_TARGET_ABI_msx64;
@@ -380,7 +380,7 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
 
-        DEF_ARG_CHOICE("-march", "Missing archtecture after '%s'. Architectures: i386,x86_64,arm,aarch64\n")
+        DEF_ARG_CHOICE("--march", "Missing archtecture after '%s'. Architectures: i386,x86_64,arm,aarch64\n")
         
             if (!strcmp(value, "i386")) {
                 options->target_arch = BASIN_TARGET_ARCH_i386;
@@ -395,11 +395,11 @@ BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* o
                 return result;
             }
         
-        } else if(!strcmp(arg, "-silent")) {
+        } else if(!strcmp(arg, "--silent")) {
             options->silent = true;
         } else if(!strcmp(arg, "-z")) {
             options->debug_verbose = true;
-        } else if(!strcmp(arg, "-run")) {
+        } else if(!strcmp(arg, "--run")) {
             options->run_output = true;
         } else if(arg[0] == '-') {
             FORMAT_ERROR(result, BASIN_INVALID_COMPILE_OPTIONS, "Unknown argument '%s'. See --help\n", arg);

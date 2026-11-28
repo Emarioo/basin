@@ -128,6 +128,13 @@ typedef struct Compilation {
     // Keeping driver here lets us pass around Compilation to functions
     // without also specifying the driver.
     Driver* driver;
+
+    // These are fully resolved and never host or default.
+    BasinTargetArch    target_arch;
+    BasinTargetOS      target_os;
+    BasinTargetABI     target_abi;
+    BasinTargetFormat  target_format;
+    BasinDebugFormat   debug_format;
 } Compilation;
 
 typedef enum {
@@ -156,48 +163,101 @@ typedef struct {
 #endif
 
 
-static inline BasinTargetFormat determine_format(const BasinCompileOptions* options) {
-    if (options->target_format != BASIN_TARGET_FORMAT_host)
-        return options->target_format;
-    
-    if (options->target_os == BASIN_TARGET_OS_linux)
-        return BASIN_TARGET_FORMAT_ELF;
-    else if (options->target_os == BASIN_TARGET_OS_windows)
-        return BASIN_TARGET_FORMAT_COFF;
-    
-    #ifdef OS_WINDOWS
-        return BASIN_TARGET_FORMAT_COFF;
-    #elif defined(OS_LINUX)
-        return BASIN_TARGET_FORMAT_ELF;
-    #endif
-}
-
 static inline BasinTargetArch determine_arch(const BasinCompileOptions* options) {
     if (options->target_arch != BASIN_TARGET_ARCH_host)
         return options->target_arch;
     
-    #ifdef ARCH_X86_64
-        return BASIN_TARGET_ARCH_x86_64;
-    #elif defined(ARCH_X86_32)
-        return BASIN_TARGET_ARCH_x86_32;
-    #elif defined(ARCH_ARM_64)
-        return BASIN_TARGET_ARCH_arm_64;
-    #elif defined(ARCH_ARM_32)
-        return BASIN_TARGET_ARCH_arm_32;
+    BasinTargetArch table[] = {
+        BASIN_TARGET_ARCH_i386,
+        BASIN_TARGET_ARCH_x86_64,
+        BASIN_TARGET_ARCH_arm,
+        BASIN_TARGET_ARCH_aarch64,
+    };
+    #if defined(__i386__) || defined(__M_IX86)
+        return table[0];
+    #elif defined(__x86_64__) || defined(_M_X64)
+        return table[1];
+    #elif defined(__arm__) || defined(__M_ARM)
+        return table[2];
+    #elif defined(__aarch64__) || defined(__M_ARM64)
+        return table[3];
     #else
-        // @TODO Defaulting to x86 for now.
-        return BASIN_TARGET_ARCH_x86_64;
+        MACRO FOR HOST ARCHITECTURE IS MISSING
+        // We need an architecture because we are limited
+        // to IR instructions otherwise and this compiler
+        // is not meant to provide that representation outwards.
+        // (may change a lot between compiler versions)
     #endif
 }
-
 
 static inline BasinTargetOS determine_os(const BasinCompileOptions* options) {
     if (options->target_os != BASIN_TARGET_OS_host)
         return options->target_os;
-    
-    #ifdef OS_WINDOWS
-        return BASIN_TARGET_OS_windows;
+
+    BasinTargetOS table[] = {
+        BASIN_TARGET_OS_windows,
+        BASIN_TARGET_OS_linux,
+        BASIN_TARGET_OS_none,
+    };
+
+    #if defined(OS_WINDOWS)
+        return table[0];
     #elif defined(OS_LINUX)
-        return BASIN_TARGET_OS_linux;
+        return table[1];
+    #else
+        return table[2];
     #endif
+}
+
+static inline BasinTargetABI determine_abi(const BasinCompileOptions* options) {
+    if (options->target_abi != BASIN_TARGET_ABI_host)
+        return options->target_abi;
+    
+    BasinTargetArch arch = determine_arch(options);
+    BasinTargetOS   os   = determine_os(options);
+
+    switch (os) {
+        case BASIN_TARGET_OS_windows: {
+            switch (arch) {
+                case BASIN_TARGET_ARCH_x86_64: return BASIN_TARGET_ABI_msx64;
+                default: ASSERT(false); // @TODO error message or something
+            }
+        } break;
+        case BASIN_TARGET_OS_linux: {
+            switch (arch) {
+                case BASIN_TARGET_ARCH_x86_64: return BASIN_TARGET_ABI_sysv;
+                case BASIN_TARGET_ARCH_arm: return BASIN_TARGET_ABI_eabi; // what if arm-32 and linux uses eabihf?
+                case BASIN_TARGET_ARCH_aarch64: return BASIN_TARGET_ABI_eabihf; // Not right on ARM 64? aapcs64 instead?
+                default: ASSERT(false); // @TODO error message or something
+            }
+        } break;
+        default: ASSERT(false); // @TODO error message or something
+    }
+
+    return BASIN_TARGET_ABI_INVALID;
+}
+
+static inline BasinTargetFormat determine_target_format(const BasinCompileOptions* options) {
+    if (options->target_format != BASIN_TARGET_FORMAT_host)
+        return options->target_format;
+    
+    BasinTargetOS os = determine_os(options);
+
+    if (os == BASIN_TARGET_OS_windows)
+        return BASIN_TARGET_FORMAT_coff;
+    else
+        return BASIN_TARGET_FORMAT_elf;
+}
+
+static inline BasinDebugFormat determine_debug_format(const BasinCompileOptions* options) {
+    if (options->debug_format != BASIN_DEBUG_FORMAT_host)
+        return options->debug_format;
+    
+    BasinTargetOS     os           = determine_os(options);
+    BasinTargetFormat targetFormat = determine_target_format(options);
+
+    if (os == BASIN_TARGET_OS_windows && targetFormat == BASIN_TARGET_FORMAT_coff)
+        return BASIN_DEBUG_FORMAT_pdb;
+    else
+        return BASIN_DEBUG_FORMAT_dwarf;
 }
