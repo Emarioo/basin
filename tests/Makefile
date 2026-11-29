@@ -35,10 +35,10 @@ else
     EXIT_CMD := exit 0
 endif
 
-RUNNER_ARGS := -testutil $(OBJDIR)/testutil.o -importdir $(TEST_ROOT) -objdir $(OBJDIR)
+RUNNER_ARGS := --objdir $(OBJDIR)
 
 ifneq ($(strip $(VERBOSE)),)
-    RUNNER_ARGS += -verbose
+    RUNNER_ARGS += --verbose
 endif
 
 
@@ -49,11 +49,6 @@ test: $(RUNNER) basin_compiler $(OBJDIR)/testutil.o
 
 $(RUNNER): $(TEST_ROOT)/runner.c | $(BASIN_ROOT)/bin
 	$(SILENT) $(CC) $(CFLAGS) -o $@ $^
-
-
-$(OBJDIR)/testutil.o: $(TEST_ROOT)/testutil.c | $(OBJDIR)
-#	$(SILENT) $(CC) -c $(CFLAGS) -o $@ $^
-	$(SILENT) arm-linux-gnueabihf-gcc -marm -c $(CFLAGS) -o $@ $^
 
 
 $(BASIN_ROOT)/bin $(OBJDIR):
