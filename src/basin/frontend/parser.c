@@ -171,7 +171,7 @@ static int pos_to_line_index(Import* import, int position);
 
 #define parse_error(TOK, FMT, ...) do { (context->c_location.path = __FILE__, context->c_location.line = __LINE__, _parse_error(context, TOK, FMT __VA_OPT__(,)  __VA_ARGS__)); } while (0)
 
-#define check_error_ext(T, ...) do { if ((T)->kind == T_END_OF_FILE) parse_error((const TokenExt*)(void*)(T), __VA_ARGS__); } while (0)
+// #define check_error_ext(T, ...) do { if ((T)->kind == T_END_OF_FILE) parse_error((const TokenExt*)(void*)(T), __VA_ARGS__); } while (0)
 
 void enter_comptime_mode(ParserContext* context, ComptimeKind kind) {
     ASSERT(context->comptime_kind == COMPTIME_NONE);
@@ -259,6 +259,8 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
     block_expr->parent = context->previous_block;
     context->previous_block = block_expr;
 
+    bool sharedAnot = false;
+
     while (true) {
         skip_space();
         SourceLocation tok_loc = srcloc();
@@ -310,6 +312,10 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
                 debug("ANOT %s '%.*s'\n", anot.name.ptr, anot.content.len, anot.content.ptr);
             }
 
+            if (string_equal_cstr(anot_name, "share")) {
+                sharedAnot = true;
+            }
+
             // TODO: Add annotations to the AST
             continue;
         }
@@ -327,22 +333,28 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
                 parse_error(path_loc, "Could not resolve path '%s'. Use 'import \"linux\"' to resolve from import directories, use 'import \"./hello.bsn\"' to resolve from relative directory relative to current source file.", path.ptr);
             }
         
-            // @TODO Check if import already exists.
-            Task task = {};
-            task.kind = TASK_PARSE;
-            task.compilation = context->compilation;
-            task.lex_and_parse.import = driver_create_import_id(context->driver, cstr(resolved_path));
-
-            string_cleanup(&resolved_path);
-
-            Task* pTask = driver_add_task(context->driver, &task);
-            array_push(&context->ast->tasks, &pTask);
-            driver_mark_task_ready(context->driver, pTask, false);
-
             ASTImport new_import = {};
             new_import.location = path_loc;
-            new_import.shared = false; // set from annontation @shared
-            new_import.import = task.lex_and_parse.import;
+            new_import.shared = sharedAnot;
+            sharedAnot = false; // consume annotation
+
+            Import* foundImport = compilation_find_import_by_path(context->compilation, cstr(resolved_path));
+            if (foundImport) {
+                new_import.import = foundImport;
+            } else {
+                Task task = {};
+                task.kind = TASK_PARSE;
+                task.compilation = context->compilation;
+                task.lex_and_parse.import = driver_create_import_id(context->driver, cstr(resolved_path));
+                compilation_add_import(context->compilation, task.lex_and_parse.import);
+
+                string_cleanup(&resolved_path);
+
+                Task* pTask = driver_create_task(context->driver, &task);
+                array_push(&context->ast->tasks, &pTask);
+                driver_mark_task_ready(context->driver, pTask, false);
+                new_import.import = task.lex_and_parse.import;
+            }
             
             // @TODO Implement annotation '@external(libc) import "unistd.h"'
             //   We don't reserve T_FROM anymore
@@ -360,7 +372,6 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
 
             array_push(&block_expr->imports, &new_import);
 
-            // @TODO Add import to scope tree
         } else if(try_match_word(K_LIBRARY)) {
             // advance();
             skip_space();
@@ -435,12 +446,14 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
             skip_space();
             
             ASTEnum* enu = parse_enum(context);
+            enu->type = register_type(context->compilation->typeTree, TYPE_ENUM, cstr(enu->name));
             array_push(&block_expr->enums, &enu);
 
         } else if (try_match_word(K_STRUCT)) {
             skip_space();
             
             ASTStruct* struc = parse_struct(context);
+            struc->type = register_type(context->compilation->typeTree, TYPE_STRUCT, cstr(struc->name));
             array_push(&block_expr->structs, &struc);
 
         } else if (try_match_word(K_FN)) {
@@ -931,6 +944,12 @@ ASTExpression* parse_expression(ParserContext* context) {
             SourceLocation tok0_loc = srcloc();
             Rune tok0 = peek_rune(0);
             Rune tok1 = peek_rune(1);
+
+            if (tok0 == EOF_RUNE) {
+                // parse_error(tok0_loc, "End of file when parsing expression.");
+                SourceLocation block_loc = context->previous_block->location;
+                parse_error(block_loc, "End of file when parsing expression. Is the block closed?");
+            }
 
             cstring id_name;
             
@@ -1565,7 +1584,7 @@ ASTEnum* parse_enum(ParserContext* context) {
     if (tok == ':') {
         advance();
         skip_space();
-        bool res = parse_type(context, &out_enum->type_name);
+        bool res = parse_type(context, &out_enum->baseTypeName);
         ASSERT(res);
         skip_space();
     }
@@ -1931,12 +1950,12 @@ static int _peek_rune(ParserContext* context, int n) {
 }
 
 static u32 _headpos(ParserContext* context) {
-    if (context->head >= context->import->text.len) {
-        SourceLocation loc = srcloc();
-        // @TODO Fix this. does it happen?
-        _parse_error(context, loc, "End of file, internal failure.");
-        return -1;
-    }
+    // if (context->head >= context->import->text.len) {
+    //     SourceLocation loc = srcloc();
+    //     // @TODO Fix this. does it happen?
+    //     _parse_error(context, loc, "End of file, internal failure.");
+    //     return -1;
+    // }
     return context->head;
 }
 

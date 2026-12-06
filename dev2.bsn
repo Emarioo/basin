@@ -1,0 +1,9 @@
+
+
+import "./dev3.bsn"
+
+
+struct Diagnostic {
+    count: s32
+    meta: Metadata
+}

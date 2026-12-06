@@ -1,0 +1,60 @@
+
+
+import "os"
+import "array"
+import "memory"
+import "parse"
+
+fn test_main() {
+
+    data := os.read_whole_file("day1_input.txt")
+    defer cleanup(data)
+
+    numbers: Array<i32>
+
+    highest_number: i32
+
+    head := 0
+    while head < data.len {
+        number: i32
+        parsed: bool
+
+        parsed = parse_space(data, &head)
+        
+        number, parsed = parse_number(data, &head)
+
+        numbers.push(number)
+
+        if highest_number < number {
+            highest_number = number
+        }
+    }
+
+    number_frequencies: i32[] = allocate_elements<i32>(highest_number+1)
+    memset(number_frequencies.ptr, 0, number_frequencies.len * sizeof(*number_frequencies.ptr))
+
+    const MAX_COMMON := 3
+
+    common_number: i32[MAX_COMMON]
+    common_count: i32[MAX_COMMON]
+
+    for num in numbers {
+        number_frequencies[num]++
+    }
+    
+    for index, count in number_frequencies {
+        num := index
+        
+        for i in 0..MAX_COMMON {
+            if common_count[i] < count {
+                common_count[i] = count
+                common_number[i] = num
+                break
+            }
+        }
+    }
+
+    answer := common_number[0] * common_number[1] * common_number[2]
+
+}
+

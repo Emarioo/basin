@@ -1,0 +1,8 @@
+
+
+// import "testutil.bsn"
+import "./dev2.bsn"
+
+struct Metadata {
+    diag: Diagnostic^
+}

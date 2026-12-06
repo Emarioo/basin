@@ -1,0 +1,21 @@
+
+
+import "testutil.bsn"
+import "./_struct_recursive1.bsn"
+
+
+struct Chunk {
+    block1: Block1,
+}
+
+
+fn test_main() {
+    test_begin(__FILE__.ptr)
+
+    chunk: Chunk
+    chunk.block1.block2.value = 7
+
+    test_int(chunk.block1.block2.value, 7)
+
+    test_end()
+}

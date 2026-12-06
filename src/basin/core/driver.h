@@ -30,6 +30,7 @@ typedef struct AST AST;
 typedef enum {
     TASK_INVALID,
     TASK_PARSE,
+    TASK_TYPE_CHECK,
     TASK_GEN_IR,
     TASK_GEN_MACHINE,
     TASK_GEN_OBJECT,
@@ -56,6 +57,9 @@ struct Task {
         struct {
             Import* import;
         } lex_and_parse;
+        struct {
+            Import* import;
+        } type_check;
         struct {
             Import* import;
         } gen_ir;
@@ -118,8 +122,7 @@ Driver* driver_create();
 void    driver_run(Driver* driver, u32 thread_count, u32 task_process_limit);
 void    driver_cleanup(Driver* driver);
 
-#define driver_add_task(...) driver_add_task_with_thread_id(__VA_ARGS__, -1)
-Task* driver_add_task_with_thread_id(Driver* driver, Task* task, int thread_number);
+Task* driver_create_task(Driver* driver, const Task* task);
 
 void driver_add_task_dependency(Driver* driver, Task* task, Task* dep);
 void driver_mark_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMutex);
@@ -128,6 +131,9 @@ void driver_mark_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMut
 Compilation* driver_create_compilation(Driver* driver, const BasinCompileOptions* options);
 // Compilation* driver_submit_compilation(Driver* driver, const BasinCompileOptions* options);
 
+
+Import* compilation_find_import_by_path(Compilation* compilation, cstring resolved_path);
+void compilation_add_import(Compilation* compilation, Import* import);
 
 // #############################
 //      INTERNAL FUNCTIONS (can be used publicly too, for adding specialized tasks)
@@ -139,3 +145,4 @@ Import* driver_create_import_id(Driver* driver, cstring path);
 string comp_resolve_import_path(Compilation* compilation, const Import* origin, cstring path);
 // THREAD SAFE
 // string comp_resolve_library_path(Compilation* compilation, const Import* origin, cstring path);
+string comp_resolve_import_path(Compilation* compilation, const Import* origin, cstring path);

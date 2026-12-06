@@ -1,0 +1,61 @@
+
+// @TODO A test with circlualar imports and structs where type of one field doesn't exist.
+//   It should test that we don't loop infintely.
+//
+//   When resolving we have logic to avoid infinite loop and it has to do with import ids
+//   and that any import in a file will have a higher ID than itself.
+//   The only case this is not true is for circular imports.
+//   base3 imports base2 which was already imported.
+
+
+
+// base.bsn   IMPORT_ID = 0
+import "./base2.bsn"
+
+struct Hello {
+    val: Hello2
+}
+
+// base2.bsn   IMPORT_ID = 1
+import "./base3.bsn"
+
+
+struct Hello2 {
+    val: Hello3
+}
+
+// base3.bsn   IMPORT_ID = 2
+import "./base2.bsn"
+
+struct Hello3 {
+    val: Hello2^
+    bad: unknownType
+}
+
+
+
+Then another test with
+
+
+// base.bsn
+import "./base2.bsn"
+
+struct Hello {
+    val: Hello2
+}
+
+// base2.bsn
+import "./base3.bsn"
+
+
+struct Hello2 {
+    val: Hello3
+    bad: unknownType
+}
+
+// base3.bsn
+import "./base2.bsn"
+
+struct Hello3 {
+    val: Hello2^
+}

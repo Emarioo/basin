@@ -4,8 +4,9 @@
 // #include "basin/frontend/lexer.h" // SourceLocation
 #include "basin/frontend/ir.h"
 #include "basin/util/array.h"
-
 #include "basin/core/driver.h"
+
+#include "basin/frontend/typetree.h"
 
 typedef enum {
     EXPR_BLOCK,
@@ -81,9 +82,207 @@ typedef enum {
 typedef string ASTType;
 
 #define NODE_BASE   SourceLocation location;  \
-                    ExpressionKind kind;
+                    ExpressionKind kind; \
+                    TypeInstance*  type;
+
+
+
+
+typedef struct ASTExpression ASTExpression;
+
+typedef ASTExpression* ASTExpressionP;
+
+typedef ASTExpression* ASTExpressionP;
+DEF_ARRAY(ASTExpressionP)
+
+
+
+typedef struct ASTFunction ASTFunction;
+typedef struct ASTStruct   ASTStruct;
+typedef struct ASTEnum     ASTEnum;
+typedef struct ASTVariable ASTVariable;
+typedef struct ASTConstant ASTConstant;
+typedef struct ASTGlobal   ASTGlobal;
+
+typedef ASTFunction* ASTFunctionP;
+typedef ASTStruct*   ASTStructP;
+typedef ASTEnum*     ASTEnumP;
+typedef ASTVariable* ASTVariableP;
+typedef ASTConstant* ASTConstantP;
+typedef ASTGlobal*   ASTGlobalP;
+// typedef ASTImport*   ASTImportP;
+// typedef ASTLibrary*  ASTLibraryP;
 
 typedef struct {
+    SourceLocation location;
+    string         name; // may be empty otherwise name comes from 'import "util" as name'
+    bool           shared;
+    Import*        import;
+} ASTImport;
+
+
+typedef struct {
+    SourceLocation location;
+    string name;         // as name
+    string library_name;
+} ASTLibrary;
+
+
+DEF_ARRAY(ASTFunctionP)
+DEF_ARRAY(ASTStructP)
+DEF_ARRAY(ASTEnumP)
+DEF_ARRAY(ASTVariableP)
+DEF_ARRAY(ASTConstantP)
+DEF_ARRAY(ASTGlobalP)
+DEF_ARRAY(ASTImport)
+DEF_ARRAY(ASTLibrary)
+
+
+typedef struct {
+    string name;
+    ASTExpression* expr;
+} ASTExpression_Initializer_Element;
+
+DEF_ARRAY(ASTExpression_Initializer_Element);
+
+
+typedef struct {
+    Array_ASTExpressionP conditions; // empty for default case
+    ASTExpression* body;
+} ASTExpression_Switch_Case;
+
+DEF_ARRAY(ASTExpression_Switch_Case)
+
+typedef struct {
+    SourceLocation location; // points at name if exists, otherwise expr
+    string name; // named argument
+    ASTExpression* expr;
+} ASTExpression_Call_Argument;
+
+DEF_ARRAY(ASTExpression_Call_Argument);
+
+typedef struct {
+    // For now just expression, we may add more like named polymorphic arguments
+    // call<Key=int,Val=string>()
+    ASTExpression* expr; // type name, number or whatever
+} ASTExpression_Call_PolyArgument;
+
+DEF_ARRAY(ASTExpression_Call_PolyArgument);
+
+#ifdef DEBUG_BUILD
+
+typedef struct ASTExpression ASTExpression_Block;
+typedef struct ASTExpression ASTExpression_Member;
+typedef struct ASTExpression ASTExpression_Cast;
+typedef struct ASTExpression ASTExpression_Unary;
+typedef struct ASTExpression ASTExpression_Binary;
+typedef struct ASTExpression ASTExpression_Literal;
+typedef struct ASTExpression ASTExpression_Initializer;
+typedef struct ASTExpression ASTExpression_Identifier;
+typedef struct ASTExpression ASTExpression_Call;
+typedef struct ASTExpression ASTExpression_For;
+typedef struct ASTExpression ASTExpression_Assign;
+typedef struct ASTExpression ASTExpression_While;
+typedef struct ASTExpression ASTExpression_If;
+typedef struct ASTExpression ASTExpression_Switch;
+typedef struct ASTExpression ASTExpression_Return;
+typedef struct ASTExpression ASTExpression_Yield;
+typedef struct ASTExpression ASTExpression;
+
+struct ASTExpression {
+    NODE_BASE
+    
+    // ASTExpression_Member
+    ASTExpression* expr;
+    string name;
+
+    // ASTExpression_Cast
+    // ASTExpression* expr;
+    ASTType type_name;
+
+    // ASTExpression_Unary
+    OperatorKind op_kind;
+    // ASTExpression* expr;
+
+    // ASTExpression_Binary
+    // OperatorKind op_kind;
+    ASTExpression* left;
+    ASTExpression* right;
+
+    // ASTExpression_Literal
+    LiteralKind literal_kind;
+    union {
+        int64_t int_value;
+        double  float_value;
+        string  string_value;
+    };
+
+    // ASTExpression_Initializer
+    Array_ASTExpression_Initializer_Element elements;
+
+    // ASTExpression_Identifier
+    // string name;
+    
+    // ASTExpression_Call
+    // ASTExpression* expr;
+    Array_ASTExpression_Call_PolyArgument polymorphic_args;
+    Array_ASTExpression_Call_Argument arguments;
+
+    // ASTExpression_For
+    string index_name;
+    string item_name;
+    ASTExpression* condition_expr;
+    ASTExpression* body_expr;
+    
+    // ASTExpression_Assign
+    ASTExpression* ref;
+    ASTExpression* value;
+
+    // ASTExpression_While
+    // ASTExpression* condition_expr;
+    // ASTExpression* body_expr;
+
+    // ASTExpression_If
+    // ASTExpression* condition_expr;
+    // ASTExpression* body_expr;
+    ASTExpression* else_expr;
+
+    // ASTExpression_Switch
+    ASTExpression* selector;
+    Array_ASTExpression_Switch_Case cases;
+    
+    // ASTExpression_Return, ASTExpression_Yield
+    Array_ASTExpressionP exprs;
+
+    // ASTExpressionBlock
+    ASTExpression_Block* parent; // NULL means file level block
+    Array_ASTImport      imports;
+    Array_ASTLibrary     libraries;
+
+    // Unordered list of functions, structs, enums, globals, constants
+    // Consider not making these pointers?
+    // Consider using small and large blocks.
+    // Large blocks for the global import scope
+    // small for all else.
+    // large blocks use bucket arrays?
+    Array_ASTVariableP   variables;
+    Array_ASTGlobalP     globals;
+    Array_ASTConstantP   constants;
+    Array_ASTFunctionP   functions;
+    Array_ASTEnumP       enums;
+    Array_ASTStructP     structs;
+
+    // list of expressions
+    Array_ASTExpressionP expressions;
+};
+
+
+#else
+
+typedef struct ASTExpression_Block ASTExpression_Block;
+
+
+typedef struct ASTExpression {
     NODE_BASE
 } ASTExpression;
 
@@ -103,38 +302,29 @@ typedef struct {
 
 typedef struct {
     NODE_BASE
-    OperatorKind op_kind;
 
+    OperatorKind op_kind;
     ASTExpression* expr;
 } ASTExpression_Unary;
 
 typedef struct {
     NODE_BASE
-    OperatorKind op_kind;
 
+    OperatorKind op_kind;
     ASTExpression* left;
     ASTExpression* right;
 } ASTExpression_Binary;
 
-
-
 typedef struct {
     NODE_BASE
-    LiteralKind literal_kind;
 
+    LiteralKind literal_kind;
     union {
         int64_t int_value;
         double  float_value;
         string  string_value;
     };
 } ASTExpression_Literal;
-
-typedef struct {
-    string name;
-    ASTExpression* expr;
-} ASTExpression_Initializer_Element;
-
-DEF_ARRAY(ASTExpression_Initializer_Element);
 
 typedef struct {
     NODE_BASE
@@ -147,24 +337,8 @@ typedef struct {
     NODE_BASE
 
     string name;
-
 } ASTExpression_Identifier;
 
-typedef struct {
-    SourceLocation location; // points at name if exists, otherwise expr
-    string name; // named argument
-    ASTExpression* expr;
-} ASTExpression_Call_Argument;
-
-DEF_ARRAY(ASTExpression_Call_Argument);
-
-typedef struct {
-    // For now just expression, we may add more like named polymorphic arguments
-    // call<Key=int,Val=string>()
-    ASTExpression* expr; // type name, number or whatever
-} ASTExpression_Call_PolyArgument;
-
-DEF_ARRAY(ASTExpression_Call_PolyArgument);
 
 typedef struct {
     NODE_BASE
@@ -173,29 +347,6 @@ typedef struct {
     Array_ASTExpression_Call_PolyArgument polymorphic_args;
     Array_ASTExpression_Call_Argument arguments;
 } ASTExpression_Call;
-
-typedef struct ASTExpression_Block ASTExpression_Block;
-
-// Memory owner
-typedef struct AST {
-    // TokenStream* stream;
-    Import* import;
-    ASTExpression_Block* global_block;
-    Array_TaskP tasks;
-} AST;
-
-typedef struct ASTAnnotation {
-    string name;
-    string content;
-} ASTAnnotation;
-
-
-typedef ASTExpression* ASTExpressionP;
-DEF_ARRAY(ASTExpressionP)
-
-
-typedef ASTExpression ASTExpression_Continue;
-typedef ASTExpression ASTExpression_Break;
 
 
 typedef struct {
@@ -230,14 +381,6 @@ typedef struct {
     ASTExpression* else_expr;
 } ASTExpression_If;
 
-
-typedef struct {
-    Array_ASTExpressionP conditions; // empty for default case
-    ASTExpression* body;
-} ASTExpression_Switch_Case;
-
-DEF_ARRAY(ASTExpression_Switch_Case)
-
 typedef struct {
     NODE_BASE
 
@@ -251,8 +394,54 @@ typedef struct {
     Array_ASTExpressionP exprs;
 } ASTExpression_Return, ASTExpression_Yield;
 
+struct ASTExpression_Block {
+    NODE_BASE
 
-typedef ASTExpression* ASTExpressionP;
+    ASTExpression_Block* parent; // NULL means file level block
+    Array_ASTImport      imports;
+    Array_ASTLibrary     libraries;
+
+    // Unordered list of functions, structs, enums, globals, constants
+    // Consider not making these pointers?
+    // Consider using small and large blocks.
+    // Large blocks for the global import scope
+    // small for all else.
+    // large blocks use bucket arrays?
+    Array_ASTVariableP   variables;
+    Array_ASTGlobalP     globals;
+    Array_ASTConstantP   constants;
+    Array_ASTFunctionP   functions;
+    Array_ASTEnumP       enums;
+    Array_ASTStructP     structs;
+
+    // list of expressions
+    Array_ASTExpressionP expressions;
+};
+
+#endif
+
+
+typedef ASTExpression ASTExpression_Continue;
+typedef ASTExpression ASTExpression_Break;
+
+
+
+// Memory owner
+typedef struct AST {
+    Import* import;
+    ASTExpression_Block* global_block;
+    Array_TaskP tasks;
+
+    int typeCheckPasses; // high number of this indicates unsolvable recursive structs
+    int totalTypeCheckPasses; // for diagnostics
+} AST;
+
+typedef struct ASTAnnotation {
+    string name;
+    string content;
+} ASTAnnotation;
+
+
 
 
 typedef struct {
@@ -279,14 +468,16 @@ DEF_ARRAY(ASTFunction_Parameter);
 
 typedef struct {
     SourceLocation location;
-    string name;
-    ASTType type_name;
+    string         name;
+    ASTType        type_name;
     ASTExpression* default_value;
+    u32            bitOffset;
+    TypeInstance*  type;
 } ASTStruct_Field;
 
 DEF_ARRAY(ASTStruct_Field);
 
-typedef struct {
+struct ASTFunction {
     SourceLocation location;
     string name;
     FunctionSignature signature;
@@ -295,27 +486,38 @@ typedef struct {
     ASTExpression* body;
 
     IRFunction_id ir_function_id;
-} ASTFunction;
+};
 
-typedef struct {
+struct ASTGlobal {
     SourceLocation location;
-    string name;
-    ASTType type_name;
+    string         name;
+    ASTType        type_name;
+    TypeInstance*  type;
     ASTExpression* value;
-} ASTGlobal, ASTConstant;
+};
 
-typedef struct {
+struct ASTConstant {
     SourceLocation location;
-    string name;
-    ASTType type_name;
-    int frame_offset;
-} ASTVariable;
+    string         name;
+    ASTType        type_name;
+    TypeInstance*  type;
+    ASTExpression* value;
+};
 
-typedef struct {
+struct ASTVariable {
+    SourceLocation location;
+    string         name;
+    ASTType        type_name;
+    TypeInstance*  type;
+    int            frame_offset;
+};
+
+struct ASTStruct {
     SourceLocation location;
     string name;
     Array_ASTStruct_Field fields;
-} ASTStruct;
+    TypeInstance*  type;
+};
 
 typedef struct {
     SourceLocation location;
@@ -325,71 +527,15 @@ typedef struct {
 
 DEF_ARRAY(ASTEnum_Member);
 
-typedef struct {
+struct ASTEnum {
     SourceLocation location;
-    string name;
-    ASTType type_name; // base type, i8,u32...
+    string         name;
+    ASTType        baseTypeName;
+    TypeInstance*  baseType;
     Array_ASTEnum_Member members;
-    bool share;
-} ASTEnum;
-
-
-typedef struct {
-    SourceLocation location;
-    string         name; // may be empty otherwise name comes from 'import "util" as name'
-    bool           shared;
-    Import*        import;
-} ASTImport;
-
-
-typedef struct {
-    SourceLocation location;
-    string name;         // as name
-    string library_name;
-} ASTLibrary;
-
-typedef ASTFunction* ASTFunctionP;
-typedef ASTStruct*   ASTStructP;
-typedef ASTEnum*     ASTEnumP;
-typedef ASTVariable* ASTVariableP;
-typedef ASTConstant* ASTConstantP;
-typedef ASTGlobal*   ASTGlobalP;
-// typedef ASTImport*   ASTImportP;
-// typedef ASTLibrary*  ASTLibraryP;
-
-DEF_ARRAY(ASTFunctionP)
-DEF_ARRAY(ASTStructP)
-DEF_ARRAY(ASTEnumP)
-DEF_ARRAY(ASTVariableP)
-DEF_ARRAY(ASTConstantP)
-DEF_ARRAY(ASTGlobalP)
-DEF_ARRAY(ASTImport)
-DEF_ARRAY(ASTLibrary)
-
-
-struct ASTExpression_Block {
-    NODE_BASE
-
-    ASTExpression_Block* parent; // NULL means file level block
-    Array_ASTImport      imports;
-    Array_ASTLibrary     libraries;
-
-    // Unordered list of functions, structs, enums, globals, constants
-    // Consider not making these pointers?
-    // Consider using small and large blocks.
-    // Large blocks for the global import scope
-    // small for all else.
-    // large blocks use bucket arrays?
-    Array_ASTVariableP   variables;
-    Array_ASTGlobalP     globals;
-    Array_ASTConstantP   constants;
-    Array_ASTFunctionP   functions;
-    Array_ASTEnumP       enums;
-    Array_ASTStructP     structs;
-
-    // list of expressions
-    Array_ASTExpressionP expressions;
+    TypeInstance*  type;
 };
+
 
 typedef enum {
     FOUND_NONE = 0,
@@ -403,6 +549,7 @@ typedef enum {
     FOUND_ENUM,
     FOUND_ENUM_MEMBER,
 } FoundKind;
+
 typedef struct {
     FoundKind        kind;
     ASTVariable*     f_variable;
@@ -417,6 +564,7 @@ typedef struct {
 
     ASTExpression_Block* block;
 } FindResult;
+
 bool find_identifier(cstring name, AST* ast, ASTExpression_Block* block, FindResult* result);
 
 // returns index of parameter

@@ -7,6 +7,7 @@
 bool dump_driver_tasking = false;
 bool dump_internal_data = false;
 bool dump_parse_stage = false;
+bool dump_typecheck_stage = false;
 bool dump_genir_stage = false;
 bool dump_codegen_stage = false;
 bool dump_objfile_stage = false;

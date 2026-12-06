@@ -1,0 +1,23 @@
+
+
+import "testutil.bsn"
+
+
+struct Chunk {
+    x: i32,
+    y: i32,
+}
+
+
+fn test_main() {
+    test_begin(__FILE__.ptr)
+
+    chunk: Chunk
+    chunk.x = 5
+    chunk.y = 7
+
+    test_int(chunk.x, 5)
+    test_int(chunk.y, 7)
+
+    test_end()
+}

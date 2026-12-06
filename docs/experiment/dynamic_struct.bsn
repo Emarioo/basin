@@ -1,0 +1,35 @@
+
+
+struct Format {
+    magic: u32
+    sec_count: u32
+    sym_count: u32
+    @dynamic sections: Section[sec_count]
+    @dynamic symbols: Symbol[sym_count]
+}
+
+struct Section {
+    name: char[64]
+    data_len: u32,
+    data_offset: u32
+    @dynamic data := Format.magic&:u8* + data_offset
+}
+
+struct Symbol {
+    name: char[256]
+    value_offset: i32
+    section_id: u32
+    @dynamic section := Format.sections[section_id]&
+    @dynamic value_ptr := section.data + value_offset
+}
+
+
+data := read_file("world.dat")
+
+format := data:Format*
+
+
+section := format.sections[-1]
+
+first_sec_byte := section.data[0]
+

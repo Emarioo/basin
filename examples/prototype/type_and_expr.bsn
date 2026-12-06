@@ -1,0 +1,369 @@
+// BASIN language ideas
+// Exploratory syntax. Alternatives are intentional; this is not a specification.
+
+
+// -----------------------------------------------------------------------------
+// Expressions and declarations
+// -----------------------------------------------------------------------------
+
+value: int = 10
+other := value + 5
+
+// Blocks are expressions. Declarations live inside blocks.
+result := {
+    temporary := 20
+    temporary * 2
+}
+
+selected := if value > 0 {
+    value
+} else {
+    0
+}
+
+// Possible compact form when branches are single expressions.
+selected := if value > 0 value else 0
+
+
+// -----------------------------------------------------------------------------
+// Bindings, storage and initialization
+// -----------------------------------------------------------------------------
+
+// Local storage
+local_value: int = 10
+
+// Static storage
+global global_value: int = 10
+global zero_initialized: int
+
+// Read-only/static data
+const constant_value: int = 42
+
+// Thread-local storage
+tls thread_value: int
+tls thread_constant: int = 5
+
+// Storage properties may be combinable.
+global const global_constant: int = 100
+global tls global_thread_value: int
+
+// Initializers determine whether storage needs initialized data or zero-fill.
+// Explicit sections may override the default placement.
+@section(".mydata")
+global custom_data: int = 123
+
+@section(".mycode")
+fn custom_function() {
+    return
+}
+
+
+// -----------------------------------------------------------------------------
+// Types as expressions and compile-time bindings
+// -----------------------------------------------------------------------------
+
+// A function signature is a type expression.
+FnHello :: fn (Context*, value: int) -> string
+
+// A type can be produced by a compile-time function.
+make_hello_type :: fn () -> type {
+    return fn (Context*, value: int) -> string
+}
+
+CompValue :: 125
+Integer :: int
+
+// I was considering allowing typed binded expression but it's ambiguous with casting
+CompValue2 : int : 125
+Integer2 : Type : int
+
+// local variable
+IDENTIFIER: TYPE
+// ERROR '125' is not a castable type because it tries to cast int to 125
+IDENTIFIER: ( int : 125 )
+// this is more appropriate
+IDENTIFIER: ( int : Type )
+// Hence typed bindinged expressions are not allowed
+Value : int : 125
+
+// a proper definition
+fn prints: fn (s: string) = {  }
+
+// a bound function expression value to the identifier
+prints :: fn (s: string) {  }
+
+prints("hello")
+
+// Here we call it explicitly. This has no purpose. You can just call write manually.
+fn (s: string) { write(stdout, s.ptr, s.len) } ("Hello")
+
+
+Expr :: { X + Y }
+
+add :: fn (X, Y: int) -> int EXPR
+fn add2(X, Y: int) -> int EXPR
+
+add(5, 8) // Expression actually becomes this? (fn (X, Y: int) -> int { X + Y }) (5, 8)
+add2(5, 8)
+
+
+
+fn inner(s: string) = {}
+
+// Normal implementation
+fn prints: fn (s: string) = {}
+// Then does this mean put code in .data section?
+global prints: fn (s: string) = {}
+// No because these mean null pointer
+global prints: fn (s: string) = null
+global prints: fn (s: string) = { null }
+
+// Implementation using another function
+fn prints: fn (s: string) = inner
+
+// Implementation using another function
+
+
+
+FnHelloFromFunction :: make_hello_type()
+
+// Aliases refer to the same type identity.
+FnHelloAlias :: FnHello
+
+// Compile-time values can be used to construct declarations and types.
+PointerToHello :: *FnHello
+HelloArray :: [4]FnHello
+
+// `::` is being explored as a compile-time binding.
+// The initializer must be evaluable at compile time.
+answer :: 42
+AnswerType :: int
+
+// Ordinary inferred/runtime binding.
+runtime_answer := calculate_answer()
+
+
+// -----------------------------------------------------------------------------
+// Functions and function values
+// -----------------------------------------------------------------------------
+
+// Named function declaration.
+fn hello(context: Context*, value: int) -> string {
+    return "hello"
+}
+
+// A function can use a previously declared signature.
+fn hello_again: FnHello {
+    return "hello"
+}
+
+// Parameter names may be supplied by the implementation.
+// Parameter names/default values are not necessarily part of the function type.
+fn hello_with_default: FnHello (value = 0) {
+    return "hello"
+}
+
+// A function value is distinct from a function declaration.
+callback: fn () = hello_callback
+
+// Lambda expressions produce function values.
+callback = lambda () {
+    do_something()
+}
+
+map(integers, lambda (x: int) -> int {
+    x * x
+})
+
+// Alternative expression-body forms to explore.
+map(integers, lambda (x: int) -> int (x * x))
+map(integers, lambda (x: int) -> int x * x)
+
+// Potential inference shorthand.
+map(integers, lambda (x: int) {
+    x * x
+})
+
+map(integers, lambda (x) {
+    x * x
+})
+
+// Capturing lambda.
+scale := 3
+scaled := map(integers, lambda (x: int) -> int {
+    x * scale
+})
+
+// Possible closure representation at the language/API level:
+// { function: fn (context: void*) -> void, context: void* }
+
+
+// -----------------------------------------------------------------------------
+// Aggregate types and values
+// -----------------------------------------------------------------------------
+
+Vec2 :: struct {
+    x, y: f32
+}
+
+origin: Vec2 = [0, 0]
+position := [10, 20]:Vec2
+
+numbers: [4]int = [1, 2, 3, 4]
+more_numbers := [5, 6, 7, 8]
+
+// Indexing and slicing.
+first := numbers[0]
+middle := numbers[1, 3]
+all_but_first := numbers[1,]
+
+// Array initializer is an expression on its own; no variable name inside it.
+values := [1, 2, 3, 4]
+
+// Type-directed aggregate initialization / conversion syntax to explore.
+point := [5, 7]:Vec2
+point = [point.x, point.y + 1]:Vec2
+
+
+// -----------------------------------------------------------------------------
+// Operators as function overloads
+// -----------------------------------------------------------------------------
+
+fn '+'(a: Vec2, b: Vec2) -> Vec2 {
+    return [a.x + b.x, a.y + b.y]:Vec2
+}
+
+fn '-'(a: Vec2, b: Vec2) -> Vec2 {
+    return [a.x - b.x, a.y - b.y]:Vec2
+}
+
+fn '*'(a: Vec2, scalar: f32) -> Vec2 {
+    return [a.x * scalar, a.y * scalar]:Vec2
+}
+
+fn '=='(a: Vec2, b: Vec2) -> bool {
+    return a.x == b.x && a.y == b.y
+}
+
+a := [1, 2]:Vec2
+b := [3, 4]:Vec2
+
+sum := a + b
+difference := a - b
+scaled := a * 2
+same := a == b
+
+// Indexing and slicing can also resolve to overloads.
+IntArray :: struct {
+    data: *int,
+    count: int
+}
+
+fn '[]'(array: IntArray, index: int) -> int {
+    return array.data[index]
+}
+
+fn '[]'(array: IntArray, start: int, end: int) -> []int {
+    return array.data[start, end]
+}
+
+item := array[2]
+items := array[1, 4]
+
+// Operator syntax is shorthand for the corresponding operation/function call.
+// '+'(a, b)
+// '[]'(array, 2)
+// '[]'(array, 1, 4)
+
+// `override` is not currently required for declaring an operator overload.
+
+
+// -----------------------------------------------------------------------------
+// Attributes and compile-time AST transformation
+// -----------------------------------------------------------------------------
+
+import "basin"
+
+fn symbol(node: basin.ASTVariable*, name: string) {
+    node.symbolName = name
+}
+
+fn align(node: basin.ASTVariable*, alignment: int) {
+    node.alignment = alignment
+}
+
+fn section(node: basin.ASTVariable*, name: string) {
+    node.sectionName = name
+}
+
+@symbol("g_value")
+@align(16)
+@section(".mydata")
+global g_value: int = 10
+
+// Attributes may be ordinary compile-time functions which receive the
+// declaration node and modify its properties.
+
+fn exported_name(node: basin.ASTFunction*, name: string) {
+    node.symbolName = name
+}
+
+@exported_name("basin_entry")
+fn entry() {
+    return
+}
+
+
+// -----------------------------------------------------------------------------
+// Declarations and scopes
+// -----------------------------------------------------------------------------
+
+// A file can be treated as a block expression with implicit outer braces.
+// Declarations are introduced inside blocks.
+{
+    LocalType :: struct {
+        value: int
+    }
+
+    fn local_helper(x: int) -> int {
+        return x * 2
+    }
+
+    local: LocalType = [local_helper(5)]
+}
+
+// Imports, types, functions, constants and globals are declarations.
+// Executable expressions can appear directly in a block.
+
+
+// -----------------------------------------------------------------------------
+// Syntax questions / alternatives
+// -----------------------------------------------------------------------------
+
+// `:` is used for type annotations and may also be used for type-directed
+// conversion or aggregate construction:
+//
+// value: int = 10
+// converted := value:u64
+// point := [5, 7]:Vec2
+
+// Function type:
+Callback :: fn (int, int) -> int
+
+// Function declaration:
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+// Function value:
+add_value: Callback = add
+
+// Lambda expression:
+add_value = lambda (a: int, b: int) -> int {
+    a + b
+}
+
+// `[]` is used for array indexing, slicing and array initializers.
+// `{}` is used for code blocks/scopes and declaration bodies.
+// `()` is used for calls, parameter lists and grouping.
+// Single-quoted names are currently explored for operator identifiers.

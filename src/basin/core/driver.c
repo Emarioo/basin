@@ -1,10 +1,13 @@
 #include "basin/core/driver.h"
 
 #include "basin/logger.h"
-#include "basin/frontend/parser.h"
+
 #include "basin/frontend/ast.h"
-#include "basin/frontend/gen_ir.h"
 #include "basin/frontend/ir.h"
+
+#include "basin/frontend/parser.h"
+#include "basin/frontend/type_check.h"
+#include "basin/frontend/gen_ir.h"
 #include "basin/backend/codegen.h"
 #include "basin/backend/objfile.h"
 
@@ -34,7 +37,7 @@ Driver* driver_create() {
     return driver;
 }
 
-Task* driver_add_task_with_thread_id(Driver* driver, Task* task, int thread_number) {
+Task* driver_create_task(Driver* driver, const Task* task) {
     TracyCZone(zone, 1);
 
     ASSERT_DEBUG(task->compilation);
@@ -50,7 +53,7 @@ Task* driver_add_task_with_thread_id(Driver* driver, Task* task, int thread_numb
     thread__unlock_mutex(&driver->tasks_mutex);
 
     if(DUMP_DRIVER_TASKING()) {
-        debug("[%d] Add task %s\n", thread_number, task_kind_names[task->kind]);
+        debug("[?] Add task %s\n", task_kind_names[task->kind]);
     }
     TracyCZoneEnd(zone);
 
@@ -66,13 +69,30 @@ void driver_add_task_dependency(Driver* driver, Task* task, Task* dep) {
     
     thread__lock_mutex(&driver->tasks_mutex);
 
+    printf("DEP %s -> %s\n", task->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
+
     item->current = task;
     item->next = dep->tasksBlockedByMe;
     dep->tasksBlockedByMe = item;
 
+    // TaskItem* next = task->tasksBlockedByMe;
+    // while (next) {
+    //     atomic_add(&next->current->remainingDependencies, 1);
+        
+    //     TaskItem* item = mem__alloc(sizeof(TaskItem));
+    //     *item = (TaskItem){};
+
+    //     item->current = next->current;
+    //     item->next = dep->tasksBlockedByMe;
+    //     dep->tasksBlockedByMe = item;
+
+    //     next = next->next;
+    // }
+
     thread__unlock_mutex(&driver->tasks_mutex);
 
 }
+
 void driver_mark_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMutex) {
     if (task->remainingDependencies == 0) {
         if(DUMP_DRIVER_TASKING()) {
@@ -82,6 +102,27 @@ void driver_mark_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMut
             thread__lock_mutex(&driver->tasks_mutex);
 
         array_push(&driver->queuedTasks, &task);
+
+        if (!alreadyHasLockedMutex)
+            thread__unlock_mutex(&driver->tasks_mutex);
+    } else {
+        if(DUMP_DRIVER_TASKING()) {
+            debug("[?] Tried mark ready %s\n", task_kind_names[task->kind]);
+        }
+    }
+}
+
+void driver_mark_deferred_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMutex) {
+    if (task->remainingDependencies == 0) {
+        if(DUMP_DRIVER_TASKING()) {
+            debug("[?] Ready task %s\n", task_kind_names[task->kind]);
+        }
+        if (!alreadyHasLockedMutex)
+            thread__lock_mutex(&driver->tasks_mutex);
+
+        // @TODO Implement something more efficient. Two task arrays, one queue and one deferred?
+        //   Once first queue is empty swap to the deferred one?
+        array_insert(&driver->queuedTasks, 0, &task);
 
         if (!alreadyHasLockedMutex)
             thread__unlock_mutex(&driver->tasks_mutex);
@@ -104,7 +145,12 @@ Compilation* driver_create_compilation(Driver* driver, const BasinCompileOptions
 
     comp->driver  = driver;
     comp->options = options;
-
+    
+    TypeTree* typeTree = HEAP_ALLOC_OBJECT(TypeTree);
+    atomic_array_init(&typeTree->typeInstances, 512, 512);
+    comp->typeTree = typeTree;
+    array_init(&comp->imports, 16);
+    thread__create_mutex(&comp->import_mutex);
     
     comp->target_arch   = determine_arch(options);
     comp->target_os     = determine_os(options);
@@ -195,6 +241,9 @@ Compilation* driver_create_compilation(Driver* driver, const BasinCompileOptions
 
     comp->machine_program = HEAP_ALLOC_OBJECT(MachineProgram);
     atomic_array_init(&comp->machine_program->functions, 1000, 1000);
+
+
+    create_builtin_types(comp);
 
     TracyCZoneEnd(zone);
     return comp;
@@ -357,13 +406,6 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                     task->lex_and_parse.import->text = text;
                     import_init_line_positions(task->lex_and_parse.import);
                 }
-                // TokenStream* stream = NULL;
-                // Result result = tokenize(task.lex_and_parse.import, &stream);
-                // if(result.kind != SUCCESS) {
-                //     // Print message. We are done with this series of tasks
-                //     fprintf(stderr, "%s", result.message.ptr);
-                //     break;
-                // }
 
                 AST* ast = NULL;
                 Result result = parse_import(task->compilation, task->lex_and_parse.import, &ast);
@@ -383,18 +425,73 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                 // fprintf(stderr, "Parse success\n");
 
                 Task newTask = {};
-                newTask.kind = TASK_GEN_IR;
+                newTask.kind = TASK_TYPE_CHECK;
                 newTask.compilation = task->compilation;
-                newTask.gen_ir.import = task->lex_and_parse.import;
+                newTask.type_check.import = task->lex_and_parse.import;
                 
-                Task* pTask = driver_add_task_with_thread_id(driver, &newTask, id);
-                // @TODO This task should have all imports as dependencies.
+                Task* pTask = driver_create_task(driver, &newTask);
                 for (int i = 0; i < array_size(&ast->tasks); i++) {
                     Task* dep = array_get(&ast->tasks, i);
                     driver_add_task_dependency(driver, pTask, dep);
+
+                    {
+                        thread__lock_mutex(&driver->tasks_mutex);
+
+                        TaskItem* next = task->tasksBlockedByMe;
+                        while (next) {
+                            atomic_add(&next->current->remainingDependencies, 1);
+                            
+                            printf("DEP %s -> %s\n", next->current->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
+
+                            TaskItem* item = mem__alloc(sizeof(TaskItem));
+                            *item = (TaskItem){};
+
+                            item->current = next->current;
+                            item->next = dep->tasksBlockedByMe;
+                            dep->tasksBlockedByMe = item;
+
+                            next = next->next;
+                        }
+
+                        thread__unlock_mutex(&driver->tasks_mutex);
+                    }
                 }
 
                 driver_mark_task_ready(driver, pTask, false);
+            } break;
+            case TASK_TYPE_CHECK: {
+                // All previous parse tasks for the compilation unit must be done at this point.
+                // If we in comp time add parse tasks we are kind of doomed. off-sync.
+                
+                // We cannot add dependency check here and add it back to the task queue.
+                // It's a waste of CPU time. We would need to add it to the front too.
+                
+                // Tasks for next phase, do we put them in a temp queue and then add
+                // them to the real queue when all tasks are done?
+                printf("TYPECHECK %s\n", task->type_check.import->path.ptr);
+
+                Result result = type_check(task->compilation, task->type_check.import->ast);
+                if(result.kind == RETRY_TYPE_CHECK) {
+                    printf("Reschedule task %s\n", task->type_check.import->path.ptr);
+                    driver_mark_deferred_task_ready(driver, task, false);
+                } else if(result.kind != SUCCESS) {
+                    // Print message. We are done with this series of tasks
+                    fprintf(stderr, "%s", result.message.ptr);
+                    driver->failed = true;
+                } else {
+                    if (DUMP_TYPECHECK_STAGE()) {
+                        debug("Gen ir success\n");
+                    }
+                        
+                    Task newTask = {};
+                    newTask.kind = TASK_GEN_IR;
+                    newTask.compilation = task->compilation;
+                    newTask.gen_ir.import = task->type_check.import;
+                    
+                    Task* pTask = driver_create_task(driver, &newTask);
+                    driver_mark_task_ready(driver, pTask, false);
+                }
+                
             } break;
             case TASK_GEN_IR: {
                 // All previous parse tasks for the compilation unit must be done at this point.
@@ -405,7 +502,6 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                 
                 // Tasks for next phase, do we put them in a temp queue and then add
                 // them to the real queue when all tasks are done?
-
 
                 Result result = generate_ir(task->compilation, task->gen_ir.import->ast, task->compilation->program);
                 if(result.kind != SUCCESS) {
@@ -418,9 +514,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                     }
                 }
                 
-                // task->kind = TASK_GEN_MACHINE;
-                // task->gen_machine.import = task->gen_ir.import;
-                // driver_add_task_with_thread_id(driver, &task, id);
+                // generate_ir creates new machine generation tasks per function
             } break;
             case TASK_GEN_MACHINE: {
                 
@@ -496,6 +590,36 @@ u32 driver_thread_run(DriverThread* thread_driver) {
     TracyCZoneEnd(zone);
 
     return 0;
+}
+
+Import* compilation_find_import_by_path(Compilation* compilation, cstring resolved_path) {
+    Import* foundImport = NULL;
+
+    thread__lock_mutex(&compilation->import_mutex);
+
+    // @TODO Use hash map to find path quickly
+    int count = array_size(&compilation->imports);
+    for (int i=0;i<count;i++) {
+        Import* import = array_get(&compilation->imports, i);
+
+        if (string_equal(cstr(import->path), resolved_path)) {
+            foundImport = import;
+            break;
+        }
+    }
+
+    thread__unlock_mutex(&compilation->import_mutex);
+
+    return foundImport;
+}
+
+void compilation_add_import(Compilation* compilation, Import* import) {
+    thread__lock_mutex(&compilation->import_mutex);
+
+    // @TODO Out of memory failure?
+    array_push(&compilation->imports, &import);
+
+    thread__unlock_mutex(&compilation->import_mutex);
 }
 
 Import* driver_create_import_id(Driver* driver, cstring path) {
@@ -599,6 +723,7 @@ string comp_resolve_import_path(Compilation* compilation, const Import* origin, 
 const char* task_kind_names[TASK_COUNT] = {
     "TASK_INVALID",
     "TASK_PARSE",
+    "TASK_TYPE_CHECK",
     "TASK_GEN_IR",
     "TASK_GEN_MACHINE",
     "TASK_GEN_OBJECT",

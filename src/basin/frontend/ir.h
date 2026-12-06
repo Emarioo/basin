@@ -74,11 +74,11 @@ typedef enum {
     IR_RESERVED_255 = 255,
 } _IROpcode;
 
-typedef enum {
-    IR_SECTION_LOCAL,
-    IR_SECTION_PARAMETER,
-    IR_SECTION_DATA,
-} _IRSectionID;
+// typedef enum {
+//     IR_SECTION_LOCAL,
+//     IR_SECTION_PARAMETER,
+//     IR_SECTION_DATA,
+// } _IRSectionID;
 
 #define SECTION_ID_STACK 0
 

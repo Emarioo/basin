@@ -1,0 +1,65 @@
+
+import "os"
+import "array"
+import "memory"
+import "parse"
+
+fn test_main() {
+
+    tree_map := os.read_whole_file("day3_input.txt")
+    defer cleanup(map)
+
+    lines: Array<char[]>
+
+    width := 0
+
+    head := 0
+    last_head := 0
+    while head < tree_map.len {
+        chr := tree_map[head]
+        head++
+        if chr == '\n' || head == tree_map.len {
+            if head == tree_map.len {
+                lines.push(tree_map[last_head,head])
+            } else {
+                lines.push(tree_map[last_head,head-1])
+            }
+            if width == 0 {
+                width = lines[-1].len
+            } else {
+                width = min(width, lines[-1].len)
+            }
+            last_head = head
+        }
+    }
+
+    height := lines.len
+
+    squareCount := 0
+
+    for y in 0..height {
+        for x in 0..width {
+            if lines[y][x] != '#' {
+                continue
+            }
+            
+            for rx in x+1..width {
+                if lines[y][rx] != '#' {
+                    continue
+                }
+
+                squareSize = rx - x
+
+                if lines[y+squareSize-1][x] == '#'
+                  && lines[y+squareSize-1][rx] == '#' {
+                    squareCount++
+                }
+            }
+        }
+    }
+
+
+    answer := squareCount
+
+}
+

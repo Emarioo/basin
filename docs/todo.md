@@ -1,7 +1,8 @@
 
 
-- [ ]  ARM code generation.
-- [ ]  ELF
+- [ ] Debug info.
+- [X] ARM code generation. basic.
+- [X] ELF
 
 - [ ] Figure out importing and linking and declaration files. For example, we compile two basin libraries into .lib. They both use file_read from Basin stdlib. Now when you link with them there will be
 redefined symbol unless we make those file read functions static. This means each lib will have duplicated stdlib code.

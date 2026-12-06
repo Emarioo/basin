@@ -1,0 +1,8 @@
+
+
+import "./_struct_recursive2.bsn"
+
+struct Block1 {
+    block2: Block2,
+}
+

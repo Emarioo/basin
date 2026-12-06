@@ -66,12 +66,14 @@ BasinResult basin_compile(const BasinCompileOptions* options) {
         dump_driver_tasking = true;
         dump_parse_stage = true;
         dump_genir_stage = true;
+        dump_typecheck_stage = true;
         dump_codegen_stage = true;
         dump_objfile_stage = true;
     } else {
         dump_internal_data = false;
         dump_driver_tasking = false;
         dump_parse_stage = false;
+        dump_typecheck_stage = false;
         dump_genir_stage = false;
         dump_codegen_stage = false;
         dump_objfile_stage = false;
@@ -93,12 +95,13 @@ BasinResult basin_compile(const BasinCompileOptions* options) {
     task.compilation = comp;
     task.kind = TASK_PARSE;
     task.lex_and_parse.import = driver_create_import_id(driver, c_path);
+    compilation_add_import(comp, task.lex_and_parse.import);
 
     if (options->input_text) {
         task.lex_and_parse.import->text = string_clone(options->input_text, options->input_text_len);
     }
 
-    Task* pTask = driver_add_task(driver, &task);
+    Task* pTask = driver_create_task(driver, &task);
     driver_mark_task_ready(driver, pTask, false);
 
     // 0, 0 means: Use all CPU threads and process all tasks

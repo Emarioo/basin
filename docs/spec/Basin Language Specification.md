@@ -301,7 +301,51 @@ The following grammar describe the full syntax. See [Operations](./Basin%20Langu
 ```bash
 file := block_expression
 
-block_expression := ( expression | global | constant | function | struct | enum | import )*
+block_expression := (
+    import       |
+    enum_def     |
+    struct_def   |
+    constant_def |
+    global_def   |
+    function_def |
+    expression   |
+    assignment   |
+    ) *
+
+import := \
+    'import' STRING ( 'as' IDENTIFIER ) ?
+
+enum_def = \
+    'enum' IDENTIFIER type ? '{' member_list '}'
+
+member_list := \
+    member | ( ',' member ) ?
+
+member := \
+    IDENTIFIER ( '=' expression ) ?
+
+struct_def := \
+    'struct' IDENTIFIER '{' field_list '}'
+
+field_list := \
+    field | ( ',' field ) ?
+
+field := \
+    IDENTIFIER ':' type ( '=' expression ) ?
+
+constant_def := \
+    ( 'const' IDENTIFIER ':' type '=' expression ) |
+    ( 'const' IDENTIFIER ':' '=' expression )
+    
+global_def := \
+    ( 'global' IDENTIFIER ':' type ( '=' expression ) ? ) |
+    ( 'global' IDENTIFIER ':' '=' expression )
+
+function_def := \
+    "fn" IDENTIFIER '(' parameter_list ? ')' ( '{' block_expression '}' ) ?
+
+parameter_list := parameter ( "," parameter ) *
+parameter      := IDENTIFIER ':' type ( '=' expression ) ?
 
 expression := \
     ( "{" block_expression "}" ) |
@@ -310,13 +354,10 @@ expression := \
     switch_expression            |
     function_call                |
     literal_expression           |
-    math_operation               |
-    local_var_declaration        |
-    assignment                   |
-    function_def                 |
-    struct_def                   |
-    enum_def                     |
+    operation                    |
+    local_def                    |
     IDENTIFIER                   
+
 
 loop_expression := \
     ( "for" IDENTIFIER, IDENTIFIER "in" expression  expression ) |
@@ -329,8 +370,8 @@ if_expression := \
 switch_expression := \
     "switch" expression "{" case * default_case ? "}"
 
-case         := "case" expression expression *
-default_case := "default" expression *
+case         := "case" expression block_expression
+default_case := "default" block_expression
 
 function_call := \
     identifier "(" argument_list ? ")"
@@ -338,12 +379,43 @@ function_call := \
 argument_list := argument ( "," argument ) *
 argument      := ( expression | IDENTIFIER "=" expression )
 
-function_def := \
-    "fn" IDENTIFIER 
+local_def := \
+    ( 'IDENTIFIER' ':' type ( '=' expression ) ? ) |
+    ( 'IDENTIFIER' ':' '=' expression )
+
+assignment := \
+    'IDENTIFIER' '=' expression
+
+literal_expression := \
+    INTEGER   |
+    DECIMAL   |
+    CHARACTER |
+    STRING
+
+operation := ?
+    expression '^' |
+    expression '*' |
+    expression '&' |
+    expression '~' |
+    expression '^' expression |
+    expression '+' expression |
+    expression '-' expression |
+    expression '*' expression |
+    expression '/' expression |
+    expression '%' expression |
+    expression '<' expression |
+    expression '>' expression |
+    expression '<=' expression |
+    expression '>=' expression |
+    expression '==' expression |
+    expression '!=' expression
+
+type := IDENTIFIER '*' *
 
 # Annotations are not declared in any node above because any number of them can be added on any node above.
 # @TODO Clearly describe which nodes support annotations.
 annotation := "@" IDENTIFIER "(" argument_list ? ")"
+
 
 ```
 
@@ -572,7 +644,25 @@ nbytes
 nbits
 
 
-## Assignment
+# Definition things
+
+## Constant
+
+What is a constant in a program?
+
+It is a name that refers to a value. You use that name instead of the value to avoid repeating the
+value (in case you make a mistake). It also lets you change the value in one place if it needs to change.
+
+What kind of value can a constant be? The classic values are strings and numbers.
+
+Could also be enums. Could also be structs and arrays. For example: you have an array of structs with fields for a target configuration name, the bit-width of the target, the OS if any, endianess.
+
+
+```rust
+DUMMY: i32 = 500
+global DUMMY: i32 = 500
+const DUMMY: i32 = 500
+```
 
 
 # Operations
@@ -627,6 +717,36 @@ okay := ( hello := 123;
          yield hello + 23 )
 
 ```
+
+
+# Function calls
+
+```rust
+
+struct Hello {
+    field: i32
+
+    func: fn ()
+
+    fn data() {
+        print(field)
+    }
+}
+
+fn print(...)
+
+variable: Hello
+
+// Things we definitely want
+print()
+variable.func()
+
+// Methods
+variable.data()
+```
+
+
+
 
 # Control Flow
 

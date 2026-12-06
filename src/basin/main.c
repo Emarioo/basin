@@ -66,6 +66,7 @@ int main(int argc, char** argv) {
         for(int i=0;i<result.compile_errors_len;i++) {
             fprintf(stderr, "%s", result.compile_errors[i]);
         }
+        fprintf(stderr, "\n");
     }
 
     basin_free_result(&result);

@@ -52,18 +52,18 @@ bool find_identifier(cstring name, AST* ast, ASTExpression_Block* block, FindRes
             result->kind = FOUND_ENUM;
             return true;
         }
-        if (v->share) {
-            for (int j=0;j<block->enums.len;j++) {
-                ASTEnum_Member* m = &block->enums.ptr[i]->members.ptr[j];
+        // if (v->share) {
+        //     for (int j=0;j<block->enums.len;j++) {
+        //         ASTEnum_Member* m = &block->enums.ptr[i]->members.ptr[j];
                 
-                if (string_equal(name, cstr(m->name))) {
-                    result->block = block;
-                    result->f_enum_member = m;
-                    result->kind = FOUND_ENUM_MEMBER;
-                    return true;
-                }
-            }
-        }
+        //         if (string_equal(name, cstr(m->name))) {
+        //             result->block = block;
+        //             result->f_enum_member = m;
+        //             result->kind = FOUND_ENUM_MEMBER;
+        //             return true;
+        //         }
+        //     }
+        // }
     }
 
     #undef FIND
@@ -88,6 +88,11 @@ bool find_identifier(cstring name, AST* ast, ASTExpression_Block* block, FindRes
         // lex_and_parse needs to run for all imports that find_identifier
         // can reach on the provided ast and block.
         ASSERT(v->import->ast);
+
+        // @TODO Prevent infinite loop here.
+        // If already searched then stop.
+        // How do we know?
+        // based on import_id?`
 
         bool res = find_identifier(name, v->import->ast, v->import->ast->global_block, result);
         if (res)
@@ -389,7 +394,7 @@ void print_struct(ASTStruct* struc, int depth) {
     printf("STRUCT %s\n", struc->name.ptr);
 }
 void print_enum(ASTEnum* enu, int depth) {
-    printf("ENUM %s : %s\n", enu->name.ptr, enu->type_name.ptr);
+    printf("ENUM %s : %s\n", enu->name.ptr, enu->baseTypeName.ptr);
 }
 void print_global(ASTGlobal* object, int depth) {
     printf("GLOBAL %s : %s\n", object->name.ptr, object->type_name.ptr);

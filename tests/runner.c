@@ -126,6 +126,10 @@ static void run_tests(TestSet* testSet, const char *directory) {
     for (size_t i = 0; i < listing.count; i++) {
         Platform_DirectoryEntry *entry = &listing.entries[i];
 
+        if (entry->name[0] == '_') {
+            continue;
+        }
+
         char path[PATH_CAPACITY];
         char opath[PATH_CAPACITY];
         char xpath[PATH_CAPACITY];
@@ -141,6 +145,8 @@ static void run_tests(TestSet* testSet, const char *directory) {
             run_tests(testSet, path);
             continue;
         }
+
+
 
         if (!has_extension(entry->name, ".bsn")) continue;
 

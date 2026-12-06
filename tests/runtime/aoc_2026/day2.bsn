@@ -1,0 +1,42 @@
+
+import "os"
+import "array"
+import "memory"
+import "parse"
+
+fn test_main() {
+
+    program := os.read_whole_file("day2_input.txt")
+    defer cleanup(program)
+
+    const MAX_WAYPOINTS := 6
+
+    fn char_to_index(chr: char) -> i32 {
+        switch chr {
+            case 'r' 0
+            case 'o' 1
+            case 'y' 2
+            case 'g' 3
+            case 'b' 4
+            case 'v' 5
+        }
+        return -1
+    }
+
+    waypoint := 0 // start at red
+    head := 0
+    distance := 0
+    while head < program.len {
+        chr := program[head]
+        head++
+        target_waypoint := char_to_index(chr)
+        
+        distance += 1 + (MAX_WAYPOINTS + target_waypoint - waypoint - 1) % MAX_WAYPOINTS
+
+        waypoint = target_waypoint
+    }
+
+    answer := distance
+
+}
+

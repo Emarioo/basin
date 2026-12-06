@@ -14,9 +14,9 @@ typedef u16 ImportID;
 #define INVALID_IMPORT_ID 0xFFFFu
 
 
-typedef struct TextStream TextStream;
-typedef struct TokenStream TokenStream;
+typedef struct Driver Driver;
 typedef struct AST AST;
+typedef struct TypeTree TypeTree;
 
 typedef struct BasinCompileOptions BasinCompileOptions;
 typedef struct IRProgram IRProgram;
@@ -24,7 +24,7 @@ typedef struct IRSection IRSection;
 typedef u8 IRSectionID;
 typedef u32 IRFunction_id;
 
-typedef struct Driver Driver;
+
 
 typedef enum {
     RELOCATION_TYPE_FUNCTION,
@@ -69,12 +69,12 @@ typedef struct {
     ImportID import_id;
     string path; // sometimes we don't have path, for small code created through metaprogramming for example.
     string text; // text may be empty, in this case the driver needs to look at path and read the file
-    // TokenStream* stream;
     AST* ast;
     
     Array_int line_positions;
 } Import;
 
+typedef Import* ImportP;
 
 typedef struct {
     u16       _reserved;
@@ -83,6 +83,7 @@ typedef struct {
 } SourceLocation;
 
 DEF_BUCKET_ARRAY(Import)
+DEF_ARRAY(ImportP)
 
 /*
     A compilation with build options and internal structures.
@@ -119,6 +120,7 @@ typedef struct Compilation {
 
     MachineProgram* machine_program;
     
+    TypeTree*    typeTree;
     Array_string import_dirs;
     Array_string library_dirs;
 
@@ -128,6 +130,9 @@ typedef struct Compilation {
     // Keeping driver here lets us pass around Compilation to functions
     // without also specifying the driver.
     Driver* driver;
+
+    Mutex         import_mutex;
+    Array_ImportP imports;
 
     // These are fully resolved and never host or default.
     BasinTargetArch    target_arch;
@@ -140,6 +145,7 @@ typedef struct Compilation {
 typedef enum {
     SUCCESS,
     FAILURE,
+    RETRY_TYPE_CHECK,
 } ResultKind;
 
 typedef struct {
@@ -155,6 +161,9 @@ typedef struct {
 #define CLOCATION { __FILE__, __LINE__ }
 
 #define ARRAY_LENGTH(A) (sizeof(A)/sizeof(*(A)))
+
+#define MAX(a,b)            (((a) > (b)) ? (a) : (b))
+#define MIN(a,b)            (((a) < (b)) ? (a) : (b))
 
 #ifdef _WIN32
     #define FL "%ll"

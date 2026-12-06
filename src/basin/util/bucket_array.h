@@ -43,7 +43,7 @@ typedef struct {
 void _barray_init(BucketArray* array, int element_size, int initial_cap, int items_per_bucket);
 void _barray_cleanup(BucketArray* array, int element_size);
 
-void* _barray_push(BucketArray* array, int element_size, void* element);
+void* _barray_push(BucketArray* array, int element_size, const void* element);
 void _barray_pop(BucketArray* array, int element_size, void* out_element);
 void* _barray_get(BucketArray* array, int element_size, int index);
 
@@ -80,7 +80,7 @@ void _barray_cleanup(BucketArray* array, int element_size) {
     // keep items_per_bucket
 }
 
-void* _barray_push(BucketArray* array, int element_size, void* element) {
+void* _barray_push(BucketArray* array, int element_size, const void* element) {
     ASSERT_DEBUG(array->items_per_bucket != 0);
 
     int element_cap = array->items_per_bucket * array->buckets_cap;

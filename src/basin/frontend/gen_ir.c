@@ -7,7 +7,6 @@
 #include "basin/frontend/ir.h"
 
 #include "platform/platform.h"
-#include "platform/platform.h"
 
 #include <setjmp.h>
 #include <stdarg.h>
@@ -49,6 +48,8 @@ typedef struct {
 
 typedef struct IRValue {
     int regnum;
+    IRSectionID section;
+    int offset;
 } IRValue;
 
 
@@ -237,7 +238,7 @@ void generate_function(GenIRContext* context, ASTFunction* func) {
     task.kind = TASK_GEN_MACHINE;
     task.compilation = context->compilation;
     task.gen_machine.ir_function = ir_func;
-    Task* pTask = driver_add_task(context->driver, &task);
+    Task* pTask = driver_create_task(context->driver, &task);
     driver_mark_task_ready(context->driver, pTask, false);
 
 end:
@@ -255,9 +256,16 @@ IRValue generate_reference(GenIRContext* context, ASTExpression* _expression) {
             bool yes = find_identifier(cstr(iden->name), context->ast, context->current_block, &result);
             switch (result.kind) {
                 case FOUND_VARIABLE: {
-                    ir_value.regnum = allocate_register(context);
                     int offset = result.f_variable->frame_offset;
-                    ir_address_of_variable(builder, ir_value.regnum, SECTION_ID_STACK, offset);
+
+                    ir_value.regnum = INVALID_REG_NUM;
+                    ir_value.section = SECTION_ID_STACK;
+                    ir_value.offset = offset;
+                    _expression->type = result.f_variable->type;
+            
+
+                    // ir_value.regnum = allocate_register(context);
+                    // ir_address_of_variable(builder, ir_value.regnum, SECTION_ID_STACK, offset);
                 } break;
                 // case FOUND_GLOBAL:
                 // case FOUND_CONSTANT:
@@ -271,6 +279,33 @@ IRValue generate_reference(GenIRContext* context, ASTExpression* _expression) {
                 default: ASSERT(false);
             }
         }break;
+        case EXPR_MEMBER: {
+            ASTExpression_Member* member = (ASTExpression_Member*)_expression;
+
+            IRValue inner_value = generate_reference(context, member->expr);
+
+            // @TODO Check if type is pointer or not
+
+            if (inner_value.regnum != INVALID_REG_NUM) {
+                ASSERT(false);
+            } else {
+                // get type of the expression
+                // is it a struct
+                // is it a pointer
+                // get the offset to
+            }
+
+            /*
+                var.member
+                var.member.subname
+                value.name*
+                value*.name
+                value*.member*.name
+                arr[5].member
+                arr[5].subname.member
+            */
+
+        } break;
         default: ASSERT(false);
     }
 
@@ -517,6 +552,9 @@ IRValue generate_expression(GenIRContext* context, ASTExpression* _expression, G
                     // int field_offset = 6;
                     ir_load(builder, ir_value.regnum, ir_value.regnum, 0, IR_TYPE_S64);
                 } break;
+                // case FOUND_PARAMETER:{
+
+                // } break;
                 // case FOUND_GLOBAL:
                 // case FOUND_CONSTANT:
                 // case FOUND_FUNCTION:
@@ -614,6 +652,19 @@ IRValue generate_expression(GenIRContext* context, ASTExpression* _expression, G
         case EXPR_ASSIGN: {
             ASTExpression_Assign* expr_assign = (ASTExpression_Assign*) _expression;
 
+            // if type is integer
+            //   if ref is identifier
+            //     if identifier is variable
+            //       calculate integer value, store value to stack offset
+            //     if identifier is argument
+            //       not allowed
+            //     if identifier is global
+            //       
+            //   if ref is member
+            //     if ref is identifier
+            //       if identifier is variable
+            //         calculate integer value, store value to stack offset
+            //      
 
             #define GEN_REF IRValue ref = generate_reference(context, expr_assign->ref);
 
@@ -664,6 +715,41 @@ IRValue generate_expression(GenIRContext* context, ASTExpression* _expression, G
 
                 // free_register(context, ref.regnum);
                 // free_register(context, val.regnum);
+            } else if (expr_assign->value->kind == EXPR_IDENTIFIER) {
+                ASTExpression_Identifier* expr_identifier = (ASTExpression_Identifier*)_expression;
+
+                if (string_equal_cstr(cstr(expr_identifier->name), "null")) {
+                    ir_value.regnum = allocate_register(context);
+                    ir_imm32(builder, ir_value.regnum, 0, IR_TYPE_S64);
+                    break;
+                }
+
+                FindResult result = {};
+                bool yes= find_identifier(cstr(expr_identifier->name), context->ast, context->current_block, &result);
+                switch (result.kind) {
+                    case FOUND_VARIABLE:{
+                        ir_value.regnum = allocate_register(context);
+                        int var_offset = result.f_variable->frame_offset;
+                        ir_address_of_variable(builder, ir_value.regnum, SECTION_ID_STACK, var_offset);
+                        // int field_offset = 6;
+                        ir_load(builder, ir_value.regnum, ir_value.regnum, 0, IR_TYPE_S64);
+                    } break;
+                    // case FOUND_PARAMETER:{
+
+                    // } break;
+                    // case FOUND_GLOBAL:
+                    // case FOUND_CONSTANT:
+                    // case FOUND_FUNCTION:
+                    // case FOUND_IMPORT:
+                    // case FOUND_LIBRARY:
+                    // case FOUND_STRUCT:
+                    // case FOUND_ENUM:
+                    // case FOUND_ENUM_MEMBER:
+                    case FOUND_NONE: {
+                        gen_error(expr_identifier->location, "Could not find '%s'", expr_identifier->name.ptr);
+                    } break;
+                    default: ASSERT(false);
+                }
             } else if (expr_assign->value->kind == EXPR_CALL) {
                 IRValue value = generate_call(context, (ASTExpression_Call*)expr_assign->value);
                 ASSERT(value.regnum != -1);

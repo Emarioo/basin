@@ -1,0 +1,70 @@
+
+import "os"
+import "array"
+import "memory"
+import "parse"
+
+fn test_main() {
+
+    barcode_text := os.read_whole_file("day4_input.txt")
+    defer cleanup(map)
+
+    barcodes: Array<char[]>
+
+    head := 0
+    last_head := 0
+    while head < barcode_text.len {
+        chr := barcode_text[head]
+        head++
+        if chr == '\n' || head == barcode_text.len {
+            if head == barcode_text.len {
+                barcodes.push(barcode_text[last_head,head])
+            } else {
+                barcodes.push(barcode_text[last_head,head-1])
+            }
+            last_head = head
+        }
+    }
+
+    totalInstructions := 0
+
+    for barcode in barcodes {
+        if barcode.len == 0 {
+            continue
+        }
+
+        sequence: string
+        sequence += barcode[0]
+
+        index := 1
+        while index < barcode.len {
+            seq_chr := sequence[index % sequence.len]
+            bar_chr := barcode[index]
+            if bar_chr == '?'  {
+                index++
+            } else if seq_chr == '?' {
+                sequence[index % sequence.len] = bar_chr
+                index++
+            } else if seq_chr == bar_chr {
+                index++
+            } else {
+                if index % sequence.len + 1 == 0 {
+                    sequence = bar_chr + sequence
+                } else if index % sequence.len + 1 == sequence.len {
+                    sequence = sequence + bar_chr
+                } else {
+                    ASSERT(false)
+                }
+                index = 0
+            }
+        }
+
+        // @TODO A final check that the sequence matches the barcode
+
+        totalInstructions += sequence.len
+    }
+
+    answer := totalInstructions
+
+}
+

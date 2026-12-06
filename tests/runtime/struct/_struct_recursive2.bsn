@@ -1,0 +1,7 @@
+
+import "./_struct_recursive1.bsn"
+
+struct Block2 {
+    value: i32,
+    block1: Block1^
+}
