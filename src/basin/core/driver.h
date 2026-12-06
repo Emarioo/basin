@@ -95,6 +95,7 @@ typedef struct Driver {
     u32              threads_cap;
 
     Array_TaskP      queuedTasks;
+    Array_TaskP      deferredTasks;
 
     BucketArray_Task tasks;
     Mutex            tasks_mutex;
@@ -119,7 +120,7 @@ typedef struct Driver {
 // ##########################
 
 Driver* driver_create();
-void    driver_run(Driver* driver, u32 thread_count, u32 task_process_limit);
+void    driver_run(Driver* driver, u32 thread_count);
 void    driver_cleanup(Driver* driver);
 
 Task* driver_create_task(Driver* driver, const Task* task);

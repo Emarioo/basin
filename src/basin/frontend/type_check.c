@@ -45,10 +45,9 @@ typedef struct {
 } ResolveInfo;
 
 #define DEFAULT_RESOLVE_INFO(LOC) (ResolveInfo){ .location = (LOC) }
-// #define DEFAULT_RESOLVE_INFO() (ResolveInfo){ .importId = context->ast->import->import_id, .minId = context->ast->import->import_id }
 
 TypeInstance* resolve_type(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, ResolveInfo resolveInfo);
-TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, ResolveInfo resolveInfo);
+TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, bool requiresTypeChecked, ResolveInfo resolveInfo);
 static void walk(TypeCheckContext* context, ASTExpression* _expr);
 void type_check_struct(TypeCheckContext* context, ASTStruct* strukt);
 
@@ -102,7 +101,6 @@ Result type_check(Compilation* compilation, AST* ast) {
     context.ast = ast;
 
     ast->totalTypeCheckPasses++;
-    // @TODO  ast->typeCheckPasses = 0; // reset if something changed
 
     int res = setjmp(context.jump_state);
 
@@ -114,23 +112,31 @@ Result type_check(Compilation* compilation, AST* ast) {
 
     // @TODO Resuse bitset allocation. It should exist per thread.
 
-    int prevTypeCheckPasses = ast->typeCheckPasses;
-
+    bool failed = false;
     if (res == 0) {
 
         walk(&context, (ASTExpression*)ast->global_block);
 
         if (!context.anyFailedTypeCheck) {
             result.kind = SUCCESS;
-        } else if (ast->typeCheckPasses > 0) {
-            // error set later
+        } else if (ast->typeCheckPasses > 1) {
+            result.kind = FAILURE;
+            failed = true;
         } else {
             result.kind = RETRY_TYPE_CHECK;
             ast->typeCheckPasses++;
         }
     }
 
-    if (res != 0 || prevTypeCheckPasses > 0) {
+    if (result.kind == SUCCESS && !failed) {
+        // check variables?
+        // nah, types may not be resolved yet.
+        // Types used by structs may be but not
+        // others. I guess it's enough to find the identifier.
+        // of the type.
+    }
+
+    if (res != 0 || failed) {
         int line, column;
         string code;
         bool yes = compute_source_info(ast->import, context.bad_location, &line, &column, &code);
@@ -141,7 +147,6 @@ Result type_check(Compilation* compilation, AST* ast) {
         len += snprintf(buffer + len, sizeof(buffer) - len, "\033[31m%s:%d:%d:\033[0m %s\n%s", ast->import->path.ptr, line, column, context.error_message, code.ptr);
         result.kind = FAILURE;
         result.message = string_clone_cptr(buffer);
-        ast->typeCheckPasses++;
     }
 
     bitset_cleanup(&context.visitedImportBitset);
@@ -171,36 +176,71 @@ void walk(TypeCheckContext* context, ASTExpression* _expr) {
 }
 
 void type_check_enum(TypeCheckContext* context, ASTEnum* enym) {
-    
+    if (enym->typeChecked) {
+        return;
+    }
+
     if (enym->baseType) {
         return;
     }
+
     TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(enym->baseTypeName), DEFAULT_RESOLVE_INFO(enym->location));
     if (typeInstance) {
+
+        if (typeInstance->kind != TYPE_SIGNED_INTEGER && typeInstance->kind != TYPE_UNSIGNED_INTEGER) {
+            hard_type_error(enym->location, "Non-integer type as enum base type is not allowed ('%s')", enym->baseTypeName.ptr);
+        }
+
         enym->baseType = typeInstance;
         declare_any_type_progress(context);
+        enym->type->bitAlignment = typeInstance->bitAlignment;
+        enym->type->bitSize = typeInstance->bitSize;
+        enym->type->enym.endian = typeInstance->integer.endian;
+        enym->typeChecked = true;
     } else {
         declare_any_failed_type(context);
         type_error(enym->location, "Cannot find '%s'", enym->baseTypeName.ptr);
     }
+
 }
 
 void type_check_struct(TypeCheckContext* context, ASTStruct* strukt) {
-    
+    if (strukt->typeChecked) {
+        return;
+    }
+
+    strukt->type->bitSize = 0;
+    strukt->type->bitAlignment = 0;
+
+    bool failed = false;
     for (int i=0;i<array_size(&strukt->fields);i++) {
         ASTStruct_Field* field = array_getptr(&strukt->fields, i);
-        if (field->type) {
-            continue;
+        if (!field->type) {
+            TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(field->type_name), DEFAULT_RESOLVE_INFO(field->location));
+            if (!typeInstance) {
+                failed = true;
+                declare_any_failed_type(context);
+                type_error(field->location, "Cannot find '%s'", field->type_name.ptr);
+                break;
+            }
+            field->type = typeInstance;
+            declare_any_type_progress(context);
         }
 
-        TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(field->type_name), DEFAULT_RESOLVE_INFO(field->location));
-        if (!typeInstance) {
-            declare_any_failed_type(context);
-            type_error(field->location, "Cannot find '%s'", field->type_name.ptr);
-            break;
+        if (field->type->bitAlignment > 0) {
+            strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, field->type->bitAlignment);
         }
-        field->type = typeInstance;
-        declare_any_type_progress(context);
+        field->bitOffset = strukt->type->bitSize;
+        strukt->type->bitSize += field->type->bitSize;
+        strukt->type->bitAlignment = MAX(strukt->type->bitAlignment, field->type->bitAlignment);
+    }
+
+    if (!failed) {
+        printf("Typed struct '%s' (%d size, %d align)\n", strukt->name.ptr, strukt->type->bitSize/8, strukt->type->bitAlignment/8);
+        if (strukt->type->bitAlignment > 0) {
+            strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, strukt->type->bitAlignment);
+        }
+        strukt->typeChecked = true;
     }
 
 }
@@ -209,11 +249,11 @@ void type_check_struct(TypeCheckContext* context, ASTStruct* strukt) {
 TypeInstance* resolve_type(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, ResolveInfo resolveInfo) {
     TypeInstance* type = NULL;
     bitset_clear(&context->visitedImportBitset);
-    type = resolve_type_inner(context, block, typeName, resolveInfo);
+    type = resolve_type_inner(context, block, typeName, true, resolveInfo);
     return type;
 }
 
-TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, ResolveInfo resolveInfo) {
+TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, bool requiresTypeChecked, ResolveInfo resolveInfo) {
 
     if (resolveInfo.importLevel > 20) {
         // I have noticed looping around 40000 times before segfault and running out of stack.
@@ -228,9 +268,12 @@ TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block*
     
     int originalLength = typeName.len;
     int typeNameLength = typeName.len;
+    int pointerLevel = 0;
     while (typeNameLength > 0) {
         if (typeName.ptr[typeNameLength-1] == '*') {
             typeNameLength--;
+            pointerLevel++;
+            requiresTypeChecked = false;
         } else {
             break;
         }
@@ -277,7 +320,7 @@ TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block*
 
 
     if (block->parent && !type) {
-        type = resolve_type_inner(context, block->parent, typeName, resolveInfo);
+        type = resolve_type_inner(context, block->parent, typeName, requiresTypeChecked, resolveInfo);
     }
 
     if (!type) {
@@ -311,12 +354,42 @@ TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block*
             }
             bitset_set(&context->visitedImportBitset, next_id);
 
-            type = resolve_type_inner(context, v->import->ast->global_block, typeName, newInfo);
+            type = resolve_type_inner(context, v->import->ast->global_block, typeName, requiresTypeChecked, newInfo);
             if (type) {
                 break;
             }
         }
     }
+
+    if (type) {
+        switch (type->kind) {
+            case TYPE_STRUCT: {
+                if (!type->strukt.strukt->typeChecked && requiresTypeChecked) {
+                    type = NULL;
+                }
+            } break;
+            case TYPE_ENUM: {
+                if (!type->enym.enym->typeChecked && requiresTypeChecked) {
+                    type = NULL;
+                }
+            } break;
+            default:
+        }
+        int remainingPointerLevels = pointerLevel;
+        cstring tempName = typeName;
+        while (remainingPointerLevels) {
+            tempName.len++;
+            TypeInstance* pointerType = register_type(context->compilation->typeTree, TYPE_POINTER, tempName);
+            pointerType->pointer.endian = ENDIAN_HOST;
+            pointerType->pointer.baseType = type;
+            pointerType->bitSize = determine_bitwitdh(context->compilation->target_arch);
+            pointerType->bitAlignment = pointerType->bitSize;
+            type->nextPointerLevelType = pointerType;
+            type = pointerType;
+            remainingPointerLevels--;
+        }
+    }
+
 
     return type;
 
@@ -344,20 +417,11 @@ void create_builtin_types(Compilation* compilation) {
             case '3': type.bitSize = 32; break;
             case '6': type.bitSize = 64; break;
             case 'w': {
-                switch (compilation->target_arch) {
-                    case BASIN_TARGET_ARCH_i386:
-                    case BASIN_TARGET_ARCH_arm:
-                        type.bitSize = 32; break;
-                    case BASIN_TARGET_ARCH_x86_64:
-                    case BASIN_TARGET_ARCH_aarch64:
-                        type.bitSize = 64; break;
-                    case BASIN_TARGET_ARCH_host:
-                    case BASIN_TARGET_ARCH_COUNT:
-                        ASSERT(false); break;
-                }
+                type.bitSize = determine_bitwitdh(compilation->target_arch);
             } break;
             default: ASSERT(false);
         }
+        type.bitAlignment = type.bitSize;
         atomic_array_push(&compilation->typeTree->typeInstances, &type);
     }
 

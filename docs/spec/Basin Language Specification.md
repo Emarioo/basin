@@ -172,10 +172,17 @@ Identifiers are names for variables, functions, parameters, keywords, and type n
 **Not allowed:**
 - `41kopwa`
 - `4_23`
-- `char_ä`
 
 **Unicode characters:**
-- **TODO**
+- `crêpe`
+- `₩uNo`
+- `神社`
+
+**Quoted identifier**
+- `` `+` ``
+- `` `crêpe` ``
+- `` `[]` ``
+- `` `hello` `` no need for backticks here but you can
 
 ## Integer
 - `123`
@@ -303,8 +310,7 @@ file := block_expression
 
 block_expression := (
     import       |
-    enum_def     |
-    struct_def   |
+    binding_decl |
     constant_def |
     global_def   |
     function_def |
@@ -315,8 +321,11 @@ block_expression := (
 import := \
     'import' STRING ( 'as' IDENTIFIER ) ?
 
-enum_def = \
-    'enum' IDENTIFIER type ? '{' member_list '}'
+binding_decl := \
+    IDENTIFIER ':' ':' expression
+
+enum_type = \
+    'enum' ( ':' type ) ? '{' member_list '}'
 
 member_list := \
     member | ( ',' member ) ?
@@ -324,14 +333,20 @@ member_list := \
 member := \
     IDENTIFIER ( '=' expression ) ?
 
-struct_def := \
-    'struct' IDENTIFIER '{' field_list '}'
+struct_type := \
+    'struct' '{' field_list '}'
 
 field_list := \
     field | ( ',' field ) ?
 
 field := \
     IDENTIFIER ':' type ( '=' expression ) ?
+
+function_type := \
+    "fn" '(' parameter_list ? ')'  ( '-' '>' parameter_list ) ?
+
+parameter_list := parameter ( "," parameter ) *
+parameter      := IDENTIFIER ':' type ( '=' expression ) ?
 
 constant_def := \
     ( 'const' IDENTIFIER ':' type '=' expression ) |
@@ -341,11 +356,6 @@ global_def := \
     ( 'global' IDENTIFIER ':' type ( '=' expression ) ? ) |
     ( 'global' IDENTIFIER ':' '=' expression )
 
-function_def := \
-    "fn" IDENTIFIER '(' parameter_list ? ')' ( '{' block_expression '}' ) ?
-
-parameter_list := parameter ( "," parameter ) *
-parameter      := IDENTIFIER ':' type ( '=' expression ) ?
 
 expression := \
     ( "{" block_expression "}" ) |
@@ -356,6 +366,9 @@ expression := \
     literal_expression           |
     operation                    |
     local_def                    |
+    enum_type                    |
+    struct_type                  |
+    function_type                |
     IDENTIFIER                   
 
 

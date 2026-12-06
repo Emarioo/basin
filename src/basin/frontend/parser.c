@@ -447,6 +447,7 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
             
             ASTEnum* enu = parse_enum(context);
             enu->type = register_type(context->compilation->typeTree, TYPE_ENUM, cstr(enu->name));
+            enu->type->enym.enym = enu;
             array_push(&block_expr->enums, &enu);
 
         } else if (try_match_word(K_STRUCT)) {
@@ -454,6 +455,7 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
             
             ASTStruct* struc = parse_struct(context);
             struc->type = register_type(context->compilation->typeTree, TYPE_STRUCT, cstr(struc->name));
+            struc->type->strukt.strukt = struc;
             array_push(&block_expr->structs, &struc);
 
         } else if (try_match_word(K_FN)) {

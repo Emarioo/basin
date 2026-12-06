@@ -79,7 +79,7 @@ void _atomic_array_cleanup(AtomicArray* arr) {
 
 // THREAD SAFE
 int _atomic_array_push(AtomicArray* arr, void* element) {
-    int index = atomic_add(&arr->len, 1);
+    int index = atomic_fetch_add(&arr->len, 1);
     if (index >= arr->cap) {
         thread__lock_mutex(&arr->mutex);
         if (index >= arr->cap) {

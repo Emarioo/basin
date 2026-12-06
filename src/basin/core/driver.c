@@ -24,6 +24,7 @@ Driver* driver_create() {
     
     Driver* driver = HEAP_ALLOC_OBJECT(Driver);
     array_init(&driver->queuedTasks, 100);
+    array_init(&driver->deferredTasks, 100);
     barray_init(&driver->tasks, 200, 200);
     barray_init(&driver->imports, 100, 50);
     barray_init(&driver->compilations, 10, 10);
@@ -35,6 +36,27 @@ Driver* driver_create() {
 
     TracyCZoneEnd(zone);
     return driver;
+}
+
+void driver_cleanup(Driver* driver) {
+    TracyCZone(zone, 1);
+
+    // @TODO We need to cleanup allocations in imports
+
+    array_cleanup(&driver->queuedTasks);
+    array_cleanup(&driver->deferredTasks);
+    barray_cleanup(&driver->tasks);
+    barray_cleanup(&driver->imports);
+    barray_cleanup(&driver->compilations);
+
+    thread__cleanup_mutex(&driver->compilations_mutex);
+    thread__cleanup_mutex(&driver->import_mutex);
+    thread__cleanup_mutex(&driver->tasks_mutex);
+    thread__cleanup_semaphore(&driver->may_have_task_semaphore);
+    
+    mem__free(driver->threads);
+    mem__free(driver);
+    TracyCZoneEnd(zone);
 }
 
 Task* driver_create_task(Driver* driver, const Task* task) {
@@ -64,30 +86,16 @@ void driver_add_task_dependency(Driver* driver, Task* task, Task* dep) {
     TaskItem* item = mem__alloc(sizeof(TaskItem));
     *item = (TaskItem){};
     
-    atomic_add(&task->remainingDependencies, 1);
+    atomic_fetch_add(&task->remainingDependencies, 1);
     
     
     thread__lock_mutex(&driver->tasks_mutex);
 
-    printf("DEP %s -> %s\n", task->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
+    // printf("DEP %s -> %s\n", task->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
 
     item->current = task;
     item->next = dep->tasksBlockedByMe;
     dep->tasksBlockedByMe = item;
-
-    // TaskItem* next = task->tasksBlockedByMe;
-    // while (next) {
-    //     atomic_add(&next->current->remainingDependencies, 1);
-        
-    //     TaskItem* item = mem__alloc(sizeof(TaskItem));
-    //     *item = (TaskItem){};
-
-    //     item->current = next->current;
-    //     item->next = dep->tasksBlockedByMe;
-    //     dep->tasksBlockedByMe = item;
-
-    //     next = next->next;
-    // }
 
     thread__unlock_mutex(&driver->tasks_mutex);
 
@@ -115,20 +123,30 @@ void driver_mark_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMut
 void driver_mark_deferred_task_ready(Driver* driver, Task* task, bool alreadyHasLockedMutex) {
     if (task->remainingDependencies == 0) {
         if(DUMP_DRIVER_TASKING()) {
-            debug("[?] Ready task %s\n", task_kind_names[task->kind]);
+            debug("[?] Ready deferred task %s\n", task_kind_names[task->kind]);
         }
         if (!alreadyHasLockedMutex)
             thread__lock_mutex(&driver->tasks_mutex);
 
-        // @TODO Implement something more efficient. Two task arrays, one queue and one deferred?
-        //   Once first queue is empty swap to the deferred one?
-        array_insert(&driver->queuedTasks, 0, &task);
+        // Deferred tasks will be processed after all normal (queuedTasks) have been
+        // processed and all threads are idling with no work.
+        // That's when we swap the deferred and queued task list.
+        // We must add deferred tasks to the front of the list
+        // because the driver picks tasks from the back.
+        // The tasks in deferred list needs to be run in a certain
+        // order.
+
+        // @TODO can we avoid inserting at front. Change the method to
+        //    a circular array/ring/buffer with tail and head.
+        //    Resizing won't work though. Can we won't have more
+        //    than X number of tasks?
+        array_insert(&driver->deferredTasks, 0, &task);
 
         if (!alreadyHasLockedMutex)
             thread__unlock_mutex(&driver->tasks_mutex);
     } else {
         if(DUMP_DRIVER_TASKING()) {
-            debug("[?] Tried mark ready %s\n", task_kind_names[task->kind]);
+            debug("[?] Tried mark deferred ready %s\n", task_kind_names[task->kind]);
         }
     }
 }
@@ -251,14 +269,12 @@ Compilation* driver_create_compilation(Driver* driver, const BasinCompileOptions
 
 u32 driver_thread_run(DriverThread* thread_driver);
 
-void driver_run(Driver* driver, u32 thread_count, u32 task_process_limit) {
+void driver_run(Driver* driver, u32 thread_count) {
     TracyCZone(zone, 1);
 
     // the meat and potatoes of the compiler, the game loop if you will
     
     driver->idle_threads = 0;
-    if (task_process_limit == 0)
-        driver->task_process_limit = 0xFFFFFFFF;
 
     // Starting threads is slow (15 threads roughly ~10ms depending on computer).
     // But doing work in parallel is very beneficial so this static cost is fine.
@@ -296,30 +312,6 @@ void driver_run(Driver* driver, u32 thread_count, u32 task_process_limit) {
     TracyCZoneEnd(zone);
 }
 
-void driver_cleanup(Driver* driver) {
-    TracyCZone(zone, 1);
-
-    // @TODO We need to cleanup allocations in imports
-
-    barray_cleanup(&driver->imports);
-    thread__cleanup_mutex(&driver->import_mutex);
-
-    array_cleanup(&driver->queuedTasks);
-
-    barray_cleanup(&driver->tasks);
-    thread__cleanup_mutex(&driver->tasks_mutex);
-    thread__cleanup_semaphore(&driver->may_have_task_semaphore);
-    
-    barray_cleanup(&driver->compilations);
-    thread__cleanup_mutex(&driver->compilations_mutex);
-    
-    
-    
-    
-    mem__free(driver->threads);
-    mem__free(driver);
-    TracyCZoneEnd(zone);
-}
 
 
 u32 driver_thread_run(DriverThread* thread_driver) {
@@ -336,10 +328,10 @@ u32 driver_thread_run(DriverThread* thread_driver) {
     while(true) {
         // NOTE: We only modify and check idle_threads here in the beginning of the loop.
 
-        u32 prev_value = atomic_add(&driver->idle_threads, 1);
+        u32 prev_value = atomic_fetch_add(&driver->idle_threads, 1);
         if(prev_value + 1 == driver->threads_len) {
             // It seems like every thread is idling BUT WE CAN'T NOW FOR SURE because in theory (very unlikely)
-            // a thread may be stuck between wait_semapore and atomic_add(idle_threads).
+            // a thread may be stuck between wait_semapore and atomic_fetch_add(idle_threads).
             // So we signal the semaphore to make sure.
             thread__signal_semaphore(&driver->may_have_task_semaphore, 1);
         }
@@ -351,18 +343,25 @@ u32 driver_thread_run(DriverThread* thread_driver) {
         thread__wait_semaphore(&driver->may_have_task_semaphore);
 
         thread__lock_mutex(&driver->tasks_mutex);
-        u32 prev_idling_threads = atomic_add(&driver->idle_threads, -1);
+        u32 prev_idling_threads = atomic_fetch_add(&driver->idle_threads, -1);
 
         // @TODO Handle task_process_limit
 
         if(array_size(&driver->queuedTasks) == 0) {
-        // if(barray_count(&driver->tasks) == 0) {
-            // TODO: If we read idle_threads here,
             if (prev_idling_threads == driver->threads_len) {
-                atomic_add(&driver->idle_threads, 1);
-                thread__unlock_mutex(&driver->tasks_mutex);
-                thread__signal_semaphore(&driver->may_have_task_semaphore, 1);
-                break;
+                if (array_size(&driver->deferredTasks) > 0) {
+                    // Swap deferred list in front.
+                    Array_TaskP tmp = driver->queuedTasks;
+                    driver->queuedTasks = driver->deferredTasks;
+                    driver->deferredTasks = tmp;
+                    // We don't need to signal semaphore here. It is done
+                    // at start of loop when all threads are idling.
+                } else {
+                    atomic_fetch_add(&driver->idle_threads, 1);
+                    thread__unlock_mutex(&driver->tasks_mutex);
+                    thread__signal_semaphore(&driver->may_have_task_semaphore, 1);
+                    break;
+                }
             }
 
             thread__unlock_mutex(&driver->tasks_mutex);
@@ -382,8 +381,8 @@ u32 driver_thread_run(DriverThread* thread_driver) {
         Task* task = array_pop(&driver->queuedTasks);
         int tasks_left = array_size(&driver->queuedTasks);
 
-        atomic_add(&task->compilation->active_tasks, 1);
-        atomic_add(&task->compilation->pending_tasks, -1);
+        atomic_fetch_add(&task->compilation->active_tasks, 1);
+        atomic_fetch_add(&task->compilation->pending_tasks, -1);
 
         thread__unlock_mutex(&driver->tasks_mutex);
 
@@ -439,7 +438,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
 
                         TaskItem* next = task->tasksBlockedByMe;
                         while (next) {
-                            atomic_add(&next->current->remainingDependencies, 1);
+                            atomic_fetch_add(&next->current->remainingDependencies, 1);
                             
                             printf("DEP %s -> %s\n", next->current->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
 
@@ -472,6 +471,26 @@ u32 driver_thread_run(DriverThread* thread_driver) {
 
                 Result result = type_check(task->compilation, task->type_check.import->ast);
                 if(result.kind == RETRY_TYPE_CHECK) {
+                    // @TODO This retrying would work with a single-thread system
+                    //    because we round-robin on all remaining tasks to type check
+                    //    resolving at least one struct each pass. Unless there is a circular
+                    //    dependency.
+                    //       // fileA.bsn
+                    //       struct A {
+                    //           b: B
+                    //       }
+                    //       // fileB.bsn
+                    //       struct B {
+                    //           a: A
+                    //       }
+                    //    With multiple threads we do round-robin but we don't wait
+                    //    until type checking of a task is done before trying the next
+                    //    task and it there were any structs that needed to be resolved
+                    //    we will miss those because threads pick all task they can.
+                    //    For example with 8 tasks in deferred list and 16 threads
+                    //    all 8 tasks can be picked at once and fail.
+                    //    POTENTIALLY, we could increase the retry limit to 2.
+
                     printf("Reschedule task %s\n", task->type_check.import->path.ptr);
                     driver_mark_deferred_task_ready(driver, task, false);
                 } else if(result.kind != SUCCESS) {
@@ -554,7 +573,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
         
         TaskItem* nextTask = task->tasksBlockedByMe;
         while (nextTask) {
-            u32 result = atomic_add(&nextTask->current->remainingDependencies, -1) - 1;
+            u32 result = atomic_fetch_add(&nextTask->current->remainingDependencies, -1) - 1;
 
             ASSERT((int)result >= 0);
             if (result == 0) {
@@ -567,7 +586,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
         thread__unlock_mutex(&driver->tasks_mutex);
 
 
-        atomic_add(&task->compilation->active_tasks, -1);
+        atomic_fetch_add(&task->compilation->active_tasks, -1);
 
         // @TODO Task can be freed. Including TaskItems
 
@@ -638,7 +657,7 @@ Import* driver_create_import_id(Driver* driver, cstring path) {
     import.path = string_clone_cstr(path);
     string_good_slashes(&import.path);
 
-    import.import_id = atomic_add(&driver->next_import_id, 1);
+    import.import_id = atomic_fetch_add(&driver->next_import_id, 1);
 
     thread__lock_mutex(&driver->import_mutex);
 

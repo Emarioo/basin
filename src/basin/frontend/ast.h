@@ -517,6 +517,7 @@ struct ASTStruct {
     string name;
     Array_ASTStruct_Field fields;
     TypeInstance*  type;
+    bool typeChecked;
 };
 
 typedef struct {
@@ -534,6 +535,7 @@ struct ASTEnum {
     TypeInstance*  baseType;
     Array_ASTEnum_Member members;
     TypeInstance*  type;
+    bool           typeChecked;
 };
 
 

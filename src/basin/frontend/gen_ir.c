@@ -166,7 +166,7 @@ Result generate_ir(Compilation* compilation, AST* ast, IRProgram* program) {
 }
 
 u32 submit_rodata_string(GenIRContext* context, cstring str) {
-    u32 prev_offset = atomic_add64(&context->compilation->section_rodata->data_len, str.len+1);
+    u32 prev_offset = atomic_fetch_add64(&context->compilation->section_rodata->data_len, str.len+1);
     memcpy(context->compilation->section_rodata->data + prev_offset, str.ptr, str.len);
     context->compilation->section_rodata->data[prev_offset + str.len] = '\0';
     return prev_offset;

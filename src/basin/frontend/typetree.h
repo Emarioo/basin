@@ -52,6 +52,8 @@ struct TypeInstance {
     string        name;
     PrimitiveKind kind;
     u32           bitSize;
+    u32           bitAlignment;
+    TypeInstance* nextPointerLevelType;
 
     union {
         struct {
@@ -71,6 +73,7 @@ struct TypeInstance {
             // count is computed from: elementType.bitSize / bitSize
         } array;
         struct {
+            EndianKind endian;
             ASTEnum* enym;
         } enym;
         struct {
@@ -83,7 +86,6 @@ struct TypeInstance {
             // @TODO Calling convention
         } function;
         struct {
-            u32           level;
             EndianKind    endian;
             TypeInstance* baseType;
         } pointer;

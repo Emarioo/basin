@@ -165,6 +165,9 @@ typedef struct {
 #define MAX(a,b)            (((a) > (b)) ? (a) : (b))
 #define MIN(a,b)            (((a) < (b)) ? (a) : (b))
 
+#define ALIGNED_VAL(X, Y) ((((X)+(Y)-1)/(Y))*(Y))
+
+
 #ifdef _WIN32
     #define FL "%ll"
 #else
@@ -269,4 +272,20 @@ static inline BasinDebugFormat determine_debug_format(const BasinCompileOptions*
         return BASIN_DEBUG_FORMAT_pdb;
     else
         return BASIN_DEBUG_FORMAT_dwarf;
+}
+
+
+static inline int determine_bitwitdh(BasinTargetArch arch) {
+    switch (arch) {
+        case BASIN_TARGET_ARCH_i386:
+        case BASIN_TARGET_ARCH_arm:
+            return 32;
+        case BASIN_TARGET_ARCH_x86_64:
+        case BASIN_TARGET_ARCH_aarch64:
+            return 64;
+        case BASIN_TARGET_ARCH_host:
+        case BASIN_TARGET_ARCH_COUNT:
+            ASSERT(false); break;
+    }
+    return 0;
 }

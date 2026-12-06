@@ -104,8 +104,8 @@ BasinResult basin_compile(const BasinCompileOptions* options) {
     Task* pTask = driver_create_task(driver, &task);
     driver_mark_task_ready(driver, pTask, false);
 
-    // 0, 0 means: Use all CPU threads and process all tasks
-    driver_run(driver, 0, 0);
+    // 0 means: Use all CPU threads
+    driver_run(driver, 0);
 
     // Driver finished compiling code
     // user metaprograms finished executing

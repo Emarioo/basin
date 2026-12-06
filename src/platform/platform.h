@@ -115,9 +115,9 @@ bool thread__signal_semaphore(Semaphore* semaphore, int count);
 void thread__cleanup_semaphore(Semaphore* semaphore);
 
 // returns previous value
-#define atomic_add(PTR, VAL) __atomic_fetch_add(PTR, VAL, __ATOMIC_SEQ_CST)
+#define atomic_fetch_add(PTR, VAL) __atomic_fetch_add(PTR, VAL, __ATOMIC_SEQ_CST)
 // returns previous value
-#define atomic_add64(PTR, VAL) __atomic_fetch_add(PTR, VAL, __ATOMIC_SEQ_CST)
+#define atomic_fetch_add64(PTR, VAL) __atomic_fetch_add(PTR, VAL, __ATOMIC_SEQ_CST)
 
 
 //##############################
