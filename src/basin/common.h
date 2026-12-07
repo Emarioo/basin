@@ -7,6 +7,21 @@
 #include "basin/util/bucket_array.h"
 #include "basin/util/atomic_array.h"
 
+/*
+
+*/
+
+// Enables some code and changes struct layout for better debugging.
+// For example adding path and line to SourceLocation struct.
+// Or using a universal ASTExpression struct for all kinds.
+// This should be turned off when measuring performance.
+// DEBUG_BUILD
+
+/*
+
+*/
+
+
 DEF_ARRAY(string)
 
 typedef u16 ImportID;

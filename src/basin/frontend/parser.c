@@ -61,7 +61,7 @@ typedef u32 Rune;
 #define restorepos(POS) context->head = POS;
 
 
-#ifdef TRACY_ENABLED
+#ifdef TRACY_ENABLE
     #define PROFILE_START() TracyCZone(zone, 1); push_profile_zone(context, zone)
     #define PROFILE_END() TracyCZoneEnd(zone); pop_profile_zone(context)
 #else

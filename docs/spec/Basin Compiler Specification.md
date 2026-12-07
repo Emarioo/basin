@@ -1,3 +1,5 @@
+**THIS DOCUMENT IS INCOMPLETE**
+
 **Specification for the Basin compiler**
 
 Usage details about the compiler.

@@ -1,3 +1,5 @@
+**THIS DOCUMENT IS INCOMPLETE**
+
 **Specification for the Basin programming language**
 
 This document contains all you need to write programs for the language.

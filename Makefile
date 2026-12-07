@@ -36,12 +36,23 @@ BASIN_CFLAGS += -I $(BASIN_ROOT)/include -I $(BASIN_ROOT)/src
 BASIN_CFLAGS += -g -DDEBUG_BUILD
 # DEBUG_BUILD macro will use enums instead of 8-bit integers in some structs for debuggability.
 # Ideally C has 8-bit enums but it does not. ISO C11 doesn't at least.
-# BASIN_CFLAGS += -O3
+BASIN_CFLAGS += -std=c99
+# BASIN_CFLAGS += -O3 # Turned off when we want good debugging
+
+BASIN_CXXFLAGS ?=
+BASIN_CXXFLAGS += -std=c++11
+BASIN_CXXFLAGS += -O3 # We want tracy code to be very optimized for little overhead.
+
+BASIN_LFLAGS ?=
 BASIN_LFLAGS += -g
+
 
 # Below is needed for debugging on windows with GDB (from mingw)
 ifeq ($(OS),Windows_NT)
-  BASIN_LFLAGS += -lws2_32 -lwinmm -ldbghelp -static-libstdc++ -static-libgcc
+  ifneq ($(ENABLE_TRACY),)
+    BASIN_LFLAGS += -lws2_32 -lwinmm -ldbghelp
+    BASIN_LFLAGS += -static-libstdc++ -static-libgcc
+  endif
 endif
 
 BASIN_SRCDIRS := \
@@ -61,8 +72,10 @@ BASIN_SRCFILES := $(foreach DIR,$(BASIN_SRCDIRS),\
 
 ifneq ($(ENABLE_TRACY),)
   BASIN_SRCFILES += $(BASIN_ROOT)/src/tracy/0.12.2/public/TracyClient.cpp
-  BASIN_CFLAGS   += -I $(BASIN_ROOT)/src/tracy/0.12.2/public
+  BASIN_CFLAGS   += -DTRACY_ENABLE
+  BASIN_CXXFLAGS += -DTRACY_ENABLE
 endif
+BASIN_CFLAGS   += -I $(BASIN_ROOT)/src/tracy/0.12.2/public
 
 BASIN_OBJFILES := $(patsubst $(BASIN_ROOT)/src/%.c,$(BASIN_OBJDIR)/%.o,$(BASIN_SRCFILES))
 BASIN_OBJFILES := $(patsubst $(BASIN_ROOT)/src/%.cpp,$(BASIN_OBJDIR)/%.o,$(BASIN_OBJFILES))
@@ -111,14 +124,14 @@ $(BASIN_OBJDIR)/%.o: $(BASIN_ROOT)/src/%.c | $(BASIN_OBJDIR)
 
 $(BASIN_OBJDIR)/%.o: $(BASIN_ROOT)/src/%.cpp | $(BASIN_OBJDIR)
 	$(SILENT) $(call makedirs,$(@D))
-	$(SILENT) $(BASIN_CXX) -c -MD $(BASIN_CFLAGS) -o $@ $<
+	$(SILENT) $(BASIN_CXX) -c -MD $(BASIN_CXXFLAGS) -o $@ $<
 
 # @TODO For libraries we don't want to include main.o
 # $(BASIN_OUTPUT_LIB): $(BASIN_OBJFILES) | $(BASIN_BINDIR)
 # 	$(SILENT) $(AR) rcs $@ $^
 
 $(BASIN_OUTPUT_EXE): $(BASIN_OBJFILES) | $(BASIN_BINDIR)
-	$(SILENT) $(BASIN_CXX) $(BASIN_LFLAGS) -o $@ $^
+	$(SILENT) $(BASIN_CXX) -o $@ $^ $(BASIN_LFLAGS)
 
 # $(BASIN_OUTPUT_DYN): $(BASIN_OBJFILES) | $(BASIN_BINDIR)
 # 	$(SILENT) $(BASIN_CXX) $(BASIN_LFLAGS) -shared -o $@ $^

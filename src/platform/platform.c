@@ -1,3 +1,6 @@
+
+#define _GNU_SOURCE
+
 #include "platform/platform.h"
 
 #ifdef _WIN32
@@ -11,7 +14,6 @@
     #define OS_WINDOWS
 #endif
 #ifdef __linux__
-    #define _GNU_SOURCE
     #include <unistd.h>
     #include "sys/mman.h"
     #include "linux/limits.h"
