@@ -82,7 +82,7 @@ TargetConfiguration targetConfigurations[] = {
         .name = "arm",
         .basin_flags = "--march arm",
         .compiler_flags = "-marm", // tell compiler to not use thumb encodings
-        .compiler = "arm-linux-gnueabihf-gcc",
+        .compiler = "arm-linux-gnueabihf-gcc", // We would have one on Linux and a different one on Windows and for ELOS we might use TCC or chibic (if they support ARM?)
         .runner = "qemu-arm",
         .runner_flags = "-L /usr/arm-linux-gnueabihf",
     },
@@ -220,7 +220,7 @@ static void run_tests(TestSet* testSet, const char *directory) {
 }
 
 
-void compile_testutil(TargetConfiguration* config, const char* opath, const char* src_file, bool verbose) {
+bool compile_testutil(TargetConfiguration* config, const char* opath, const char* src_file, bool verbose) {
 
     #undef PLATFORM_RUN
     #define PLATFORM_RUN(CMD) do {            \
@@ -237,12 +237,14 @@ void compile_testutil(TargetConfiguration* config, const char* opath, const char
     PLATFORM_RUN(command);
     if (result.exit_code != 0) {
         printf("ERROR: runner, could not compile %s for %s\n", src_file, config->name);
-        exit(1);
+        // exit(1);
+        return false;
     }
+    return true;
 }
 
 int main(int argc, char **argv) {
-    
+
     bool verbose = false;
 
     int argi = 1;
@@ -284,12 +286,14 @@ int main(int argc, char **argv) {
     }
 
     char* bin_dir = platform_get_parent_directory(exe_path);
-    if (!exe_path) {
+    if (!bin_dir) {
         printf("ERROR: runner, cannot get parent of %s\n", exe_path);
         return 1;
     }
+    // printf("Hi\n");
+    // return 0;
     basin_root = platform_get_parent_directory(bin_dir);
-    if (!exe_path) {
+    if (!basin_root) {
         printf("ERROR: runner, cannot get basin root (parent of %s)\n", bin_dir);
         return 1;
     }
@@ -305,6 +309,7 @@ int main(int argc, char **argv) {
     int testSets_len = 0;
     TestSet* testSets = malloc(testSets_max * sizeof(TestSet));
     memset(testSets, 0, testSets_max * sizeof(TestSet));
+    
 
     const char* dirs[] = {
         "runtime",
@@ -325,7 +330,10 @@ int main(int argc, char **argv) {
 
         platform_make_directory(config_objdir);
 
-        compile_testutil(config, opath, src_file, verbose);
+        bool success = compile_testutil(config, opath, src_file, verbose);
+        if (!success) {
+            continue;
+        }
         config->testutil_object = opath;
 
         for (int j = 0; j < sizeof(dirs)/sizeof(*dirs);j++) {
@@ -714,7 +722,7 @@ Platform_ProcessResult platform_run(const char *command) {
 
     if (!CreateProcessA(
             NULL,
-            command,
+            (char*)command,
             NULL,
             NULL,
             FALSE,
@@ -918,7 +926,7 @@ char* platform_get_exe_path() {
 
     for (int i=0;i<len;i++) {
         if (buffer[i] == '\\') {
-            buffer[i] == '/';
+            buffer[i] = '/';
         }
     }
 

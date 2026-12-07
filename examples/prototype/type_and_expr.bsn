@@ -92,6 +92,8 @@ fn prints: fn (s: string) = {  }
 // a bound function expression value to the identifier
 prints :: fn (s: string) {  }
 
+
+
 prints("hello")
 
 // Here we call it explicitly. This has no purpose. You can just call write manually.
@@ -142,6 +144,45 @@ AnswerType :: int
 // Ordinary inferred/runtime binding.
 runtime_answer := calculate_answer()
 
+
+localVar: Hello*
+localVar: Hello[20]
+localVar: Hello[1,3]
+localVar: HelloFun()
+
+
+Box :: struct (T: Type, N: int) {
+    items: T[N]
+    count: int
+}
+
+Box_s32 :: Box(s32, 8)
+
+fn push(box: Box_s32*, value: s32) {
+    box.items[box.count] = value
+    box.count++
+}
+
+// error untyped box
+fn push(box: Box*, value: s32) {
+    
+}
+
+
+// error T, N does not exist
+fn push(box: Box(T, N)*, value: s32) {
+    box.items[box.count] = value
+    box.count++
+}
+
+// polymorphic instantiation
+fn push(box: Box($T, $N)*, value: s32) {
+    box.items[box.count] = value
+    box.count++
+}
+
+box: Box_s32
+push(&box, 88)
 
 // -----------------------------------------------------------------------------
 // Functions and function values

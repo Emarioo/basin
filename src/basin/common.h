@@ -77,9 +77,14 @@ typedef struct {
 typedef Import* ImportP;
 
 typedef struct {
-    u16       _reserved;
     ImportID  import_id;
+    u16       _reserved;
     u32       position;
+
+    #ifdef DEBUG_BUILD
+    const char* path;
+    int         line;
+    #endif
 } SourceLocation;
 
 DEF_BUCKET_ARRAY(Import)

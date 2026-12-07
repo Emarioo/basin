@@ -28,10 +28,17 @@ typedef enum {
 } EndianKind;
 
 typedef struct TypeInstance  TypeInstance;
-typedef struct ASTEnum  ASTEnum;
-typedef struct ASTStruct  ASTStruct;
 typedef struct ASTFunction  ASTFunction;
 // typedef struct TypeInstance* TypeInstanceP;
+
+#ifdef DEBUG_BUILD
+    typedef struct ASTExpression ASTExpression_Struct;
+    typedef struct ASTExpression ASTExpression_Enum;
+#else
+    typedef struct ASTExpresison_Enum  ASTExpression_Enum;
+    typedef struct ASTExpression_Struct  ASTExpression_Struct;
+#endif
+
 
 // typedef struct {
 //     string        name;
@@ -74,10 +81,10 @@ struct TypeInstance {
         } array;
         struct {
             EndianKind endian;
-            ASTEnum* enym;
+            ASTExpression_Enum* enym;
         } enym;
         struct {
-            ASTStruct* strukt;
+            ASTExpression_Struct* strukt;
         } strukt;
         struct {
             ASTFunction* function;

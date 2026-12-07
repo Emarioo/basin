@@ -165,85 +165,85 @@ void walk(TypeCheckContext* context, ASTExpression* _expr) {
             ASTExpression_Block* expr = (ASTExpression_Block*) _expr;
             context->current_block = expr;
 
-            for (int i=0;i<expr->structs.len;i++) {
-                ASTStruct* strukt = expr->structs.ptr[i];
-                type_check_struct(context, strukt);
-            }
+            // for (int i=0;i<expr->structs.len;i++) {
+            //     ASTStruct* strukt = expr->structs.ptr[i];
+            //     type_check_struct(context, strukt);
+            // }
         }
         default: break;
     }
     context->current_block = prev_block;
 }
 
-void type_check_enum(TypeCheckContext* context, ASTEnum* enym) {
-    if (enym->typeChecked) {
-        return;
-    }
+// void type_check_enum(TypeCheckContext* context, ASTEnum* enym) {
+//     if (enym->typeChecked) {
+//         return;
+//     }
 
-    if (enym->baseType) {
-        return;
-    }
+//     if (enym->baseType) {
+//         return;
+//     }
 
-    TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(enym->baseTypeName), DEFAULT_RESOLVE_INFO(enym->location));
-    if (typeInstance) {
+//     TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(enym->baseTypeName), DEFAULT_RESOLVE_INFO(enym->location));
+//     if (typeInstance) {
 
-        if (typeInstance->kind != TYPE_SIGNED_INTEGER && typeInstance->kind != TYPE_UNSIGNED_INTEGER) {
-            hard_type_error(enym->location, "Non-integer type as enum base type is not allowed ('%s')", enym->baseTypeName.ptr);
-        }
+//         if (typeInstance->kind != TYPE_SIGNED_INTEGER && typeInstance->kind != TYPE_UNSIGNED_INTEGER) {
+//             hard_type_error(enym->location, "Non-integer type as enum base type is not allowed ('%s')", enym->baseTypeName.ptr);
+//         }
 
-        enym->baseType = typeInstance;
-        declare_any_type_progress(context);
-        enym->type->bitAlignment = typeInstance->bitAlignment;
-        enym->type->bitSize = typeInstance->bitSize;
-        enym->type->enym.endian = typeInstance->integer.endian;
-        enym->typeChecked = true;
-    } else {
-        declare_any_failed_type(context);
-        type_error(enym->location, "Cannot find '%s'", enym->baseTypeName.ptr);
-    }
+//         enym->baseType = typeInstance;
+//         declare_any_type_progress(context);
+//         enym->type->bitAlignment = typeInstance->bitAlignment;
+//         enym->type->bitSize = typeInstance->bitSize;
+//         enym->type->enym.endian = typeInstance->integer.endian;
+//         enym->typeChecked = true;
+//     } else {
+//         declare_any_failed_type(context);
+//         type_error(enym->location, "Cannot find '%s'", enym->baseTypeName.ptr);
+//     }
 
-}
+// }
 
-void type_check_struct(TypeCheckContext* context, ASTStruct* strukt) {
-    if (strukt->typeChecked) {
-        return;
-    }
+// void type_check_struct(TypeCheckContext* context, ASTStruct* strukt) {
+//     if (strukt->typeChecked) {
+//         return;
+//     }
 
-    strukt->type->bitSize = 0;
-    strukt->type->bitAlignment = 0;
+//     strukt->type->bitSize = 0;
+//     strukt->type->bitAlignment = 0;
 
-    bool failed = false;
-    for (int i=0;i<array_size(&strukt->fields);i++) {
-        ASTStruct_Field* field = array_getptr(&strukt->fields, i);
-        if (!field->type) {
-            TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(field->type_name), DEFAULT_RESOLVE_INFO(field->location));
-            if (!typeInstance) {
-                failed = true;
-                declare_any_failed_type(context);
-                type_error(field->location, "Cannot find '%s'", field->type_name.ptr);
-                break;
-            }
-            field->type = typeInstance;
-            declare_any_type_progress(context);
-        }
+//     bool failed = false;
+//     for (int i=0;i<array_size(&strukt->fields);i++) {
+//         ASTStruct_Field* field = array_getptr(&strukt->fields, i);
+//         if (!field->type) {
+//             TypeInstance* typeInstance = resolve_type(context, context->current_block, cstr(field->type_name), DEFAULT_RESOLVE_INFO(field->location));
+//             if (!typeInstance) {
+//                 failed = true;
+//                 declare_any_failed_type(context);
+//                 type_error(field->location, "Cannot find '%s'", field->type_name.ptr);
+//                 break;
+//             }
+//             field->type = typeInstance;
+//             declare_any_type_progress(context);
+//         }
 
-        if (field->type->bitAlignment > 0) {
-            strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, field->type->bitAlignment);
-        }
-        field->bitOffset = strukt->type->bitSize;
-        strukt->type->bitSize += field->type->bitSize;
-        strukt->type->bitAlignment = MAX(strukt->type->bitAlignment, field->type->bitAlignment);
-    }
+//         if (field->type->bitAlignment > 0) {
+//             strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, field->type->bitAlignment);
+//         }
+//         field->bitOffset = strukt->type->bitSize;
+//         strukt->type->bitSize += field->type->bitSize;
+//         strukt->type->bitAlignment = MAX(strukt->type->bitAlignment, field->type->bitAlignment);
+//     }
 
-    if (!failed) {
-        printf("Typed struct '%s' (%d size, %d align)\n", strukt->name.ptr, strukt->type->bitSize/8, strukt->type->bitAlignment/8);
-        if (strukt->type->bitAlignment > 0) {
-            strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, strukt->type->bitAlignment);
-        }
-        strukt->typeChecked = true;
-    }
+//     if (!failed) {
+//         printf("Typed struct '%s' (%d size, %d align)\n", strukt->name.ptr, strukt->type->bitSize/8, strukt->type->bitAlignment/8);
+//         if (strukt->type->bitAlignment > 0) {
+//             strukt->type->bitSize = ALIGNED_VAL(strukt->type->bitSize, strukt->type->bitAlignment);
+//         }
+//         strukt->typeChecked = true;
+//     }
 
-}
+// }
 
 
 TypeInstance* resolve_type(TypeCheckContext* context, ASTExpression_Block* block, cstring typeName, ResolveInfo resolveInfo) {
@@ -299,24 +299,24 @@ TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block*
     //    in an earlier stage instead of each instance of an identifier
     //    in expression performing this check.
 
-    if (!type) {
-        for (int i=0;i<block->enums.len;i++) {
-            ASTEnum* v = block->enums.ptr[i];
-            if (string_equal(typeName, cstr(v->name))) {
-                type = v->type;
-                break;
-            }
-        }
-    }
-    if (!type) {
-        for (int i=0;i<block->structs.len;i++) {
-            ASTStruct* v = block->structs.ptr[i];
-            if (string_equal(typeName, cstr(v->name))) {
-                type = v->type;
-                break;
-            }
-        }
-    }
+    // if (!type) {
+    //     for (int i=0;i<block->enums.len;i++) {
+    //         ASTEnum* v = block->enums.ptr[i];
+    //         if (string_equal(typeName, cstr(v->name))) {
+    //             type = v->type;
+    //             break;
+    //         }
+    //     }
+    // }
+    // if (!type) {
+    //     for (int i=0;i<block->structs.len;i++) {
+    //         ASTStruct* v = block->structs.ptr[i];
+    //         if (string_equal(typeName, cstr(v->name))) {
+    //             type = v->type;
+    //             break;
+    //         }
+    //     }
+    // }
 
 
     if (block->parent && !type) {
@@ -364,14 +364,14 @@ TypeInstance* resolve_type_inner(TypeCheckContext* context, ASTExpression_Block*
     if (type) {
         switch (type->kind) {
             case TYPE_STRUCT: {
-                if (!type->strukt.strukt->typeChecked && requiresTypeChecked) {
-                    type = NULL;
-                }
+                // if (!type->strukt.strukt->typeChecked && requiresTypeChecked) {
+                //     type = NULL;
+                // }
             } break;
             case TYPE_ENUM: {
-                if (!type->enym.enym->typeChecked && requiresTypeChecked) {
-                    type = NULL;
-                }
+                // if (!type->enym.enym->typeChecked && requiresTypeChecked) {
+                //     type = NULL;
+                // }
             } break;
             default:
         }

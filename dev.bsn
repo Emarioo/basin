@@ -1,9 +1,8 @@
 
 
-// import "testutil.bsn"
-import "./dev2.bsn"
+// import "./dev2.bsn"
 
-struct Chunk {
+Chunk :: struct {
     diag: Diagnostic
 }
 

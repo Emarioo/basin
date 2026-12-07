@@ -33,7 +33,6 @@
 #define K_DEFAULT  "default"
 #define K_IN       "in"
 #define K_RETURN   "return"
-#define K_YIELD    "yield"
 #define K_CONTINUE "continue"
 #define K_BREAK    "break"
 #define K_DEFER    "defer"
@@ -143,12 +142,19 @@ typedef enum {
 } ParseBlockFlags;
 
 
+typedef struct {
+    OperatorKind        op_kind;
+    ASTExpression_Call* expr;
+} Operand;
+
+DEF_ARRAY(Operand);
+
 bool parse_type(ParserContext* context, ASTType* typename);
 ASTExpression* parse_expression(ParserContext* context);
 ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFlags block_flags);
 ASTFunction* parse_function(ParserContext* context);
-ASTEnum* parse_enum(ParserContext* context);
-ASTStruct* parse_struct(ParserContext* context);
+ASTExpression_Enum* parse_enum(ParserContext* context, SourceLocation loc);
+ASTExpression_Struct* parse_struct(ParserContext* context, SourceLocation loc);
 
 
 void _parse_error(ParserContext* context, SourceLocation loc, char* fmt, ...);
@@ -219,7 +225,7 @@ Result parse_import(Compilation* compilation, Import* import, AST** out_ast) {
             }
         }
 
-        ast->global_block = parse_block_expression(&context, true);
+        ast->global_block = parse_block_expression(&context, IN_FILE_SCOPE);
 
         *out_ast = ast;
     } else {
@@ -442,21 +448,6 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
             data_object->value = parse_expression(context);
             
             array_push(&block_expr->constants, &data_object);
-        } else if (try_match_word(K_ENUM)) {
-            skip_space();
-            
-            ASTEnum* enu = parse_enum(context);
-            enu->type = register_type(context->compilation->typeTree, TYPE_ENUM, cstr(enu->name));
-            enu->type->enym.enym = enu;
-            array_push(&block_expr->enums, &enu);
-
-        } else if (try_match_word(K_STRUCT)) {
-            skip_space();
-            
-            ASTStruct* struc = parse_struct(context);
-            struc->type = register_type(context->compilation->typeTree, TYPE_STRUCT, cstr(struc->name));
-            struc->type->strukt.strukt = struc;
-            array_push(&block_expr->structs, &struc);
 
         } else if (try_match_word(K_FN)) {
             skip_space();
@@ -482,42 +473,56 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
             skip_space();
             if (matched_id && peek_rune(0) == ':') {
                 advance(); // skip :
-                skip_space();
-                
-                ASTVariable* data_object = HEAP_ALLOC_OBJECT(ASTVariable);
-                data_object->location = tok_loc;
-                data_object->name = string_clone_cstr(name);
 
-                Rune equal_tok = peek_rune(0);
-                if (equal_tok != '=') {
-                    SourceLocation equal_tok_loc = srcloc();
-                    bool res = parse_type(context, &data_object->type_name);
-                    if (!res) {
-                        // @TODO The parse type function should throw error. No need for this?
-                        parse_error(equal_tok_loc, "Type is bad.");
-                    }
+                if (peek_rune(0) == ':') {
+                    advance(); // skip :
                     skip_space();
-                }
-                
-                equal_tok = peek_rune(0);
-                SourceLocation equal_tok_loc = srcloc();
-                if (equal_tok == '=') {
-                    advance();
-                    skip_space();
-
+                    
                     ASTExpression* rvalue = parse_expression(context);
+                    
+                    ASTBinding* binding = HEAP_ALLOC_OBJECT(ASTBinding);
+                    binding->name = string_clone_cstr(name);
+                    binding->expr = rvalue;
+                    array_push(&block_expr->bindings, &binding);
 
-                    CREATE_EXPR(expr_lval, ASTExpression_Identifier, EXPR_IDENTIFIER, tok_loc);
-                    expr_lval->name = string_clone_cstr(name);
+                } else {
+                    skip_space();
+                    
+                    ASTVariable* data_object = HEAP_ALLOC_OBJECT(ASTVariable);
+                    data_object->location = tok_loc;
+                    data_object->name = string_clone_cstr(name);
 
-                    CREATE_EXPR(expr_assign, ASTExpression_Assign, EXPR_ASSIGN, equal_tok_loc);
-                    expr_assign->ref = (ASTExpression*) expr_lval;
-                    expr_assign->value = rvalue;
+                    Rune equal_tok = peek_rune(0);
+                    if (equal_tok != '=') {
+                        SourceLocation equal_tok_loc = srcloc();
+                        bool res = parse_type(context, &data_object->type_name);
+                        if (!res) {
+                            // @TODO The parse type function should throw error. No need for this?
+                            parse_error(equal_tok_loc, "Type is bad.");
+                        }
+                        skip_space();
+                    }
+                    
+                    equal_tok = peek_rune(0);
+                    SourceLocation equal_tok_loc = srcloc();
+                    if (equal_tok == '=') {
+                        advance();
+                        skip_space();
 
-                    array_push(&block_expr->expressions, (ASTExpression**)&expr_assign);
+                        ASTExpression* rvalue = parse_expression(context);
+
+                        CREATE_EXPR(expr_lval, ASTExpression_Identifier, EXPR_IDENTIFIER, tok_loc);
+                        expr_lval->name = string_clone_cstr(name);
+
+                        CREATE_EXPR(expr_assign, ASTExpression_Assign, EXPR_ASSIGN, equal_tok_loc);
+                        expr_assign->ref = (ASTExpression*) expr_lval;
+                        expr_assign->value = rvalue;
+
+                        array_push(&block_expr->expressions, (ASTExpression**)&expr_assign);
+                    }
+
+                    array_push(&block_expr->variables, &data_object);
                 }
-
-                array_push(&block_expr->variables, &data_object);
             } else {
                 restorepos(saved_pos);
 
@@ -610,42 +615,6 @@ ASTExpression* parse_expression(ParserContext* context) {
         ASTExpression_Return* out_expr = HEAP_ALLOC_OBJECT(ASTExpression_Return);
         out_expr->kind                 = EXPR_RETURN;
         out_expr->location             = tok_loc;
-
-        SourceLocation tok0_loc = srcloc();
-        Rune tok0 = peek_rune(0);
-        ASTExpression* expr = NULL;
-        // if ((tok->flags & TF_POST_NEWLINE) || tok0->kind == ';') {
-        if (tok0 == ';') {
-            advance();
-            // no expression
-        } else {
-            while (1) {
-                expr = parse_expression(context);
-                if (!expr) {
-                    parse_error(tok0_loc, "Expected an expression (if condition).");
-                }
-                skip_space();
-
-                array_push(&out_expr->exprs, &expr);
-
-                tok0_loc = srcloc();
-                tok0 = peek_rune(0);
-                if (tok0 == ',') {
-                    advance();
-                    continue;
-                }
-                break;
-            }
-        }
-
-        ret_expr = (ASTExpression*)out_expr;
-
-    } else if (try_match_word(K_YIELD)) {
-        skip_space();
-
-        ASTExpression_Yield* out_expr = HEAP_ALLOC_OBJECT(ASTExpression_Yield);
-        out_expr->kind                = EXPR_YIELD;
-        out_expr->location            = tok_loc;
 
         SourceLocation tok0_loc = srcloc();
         Rune tok0 = peek_rune(0);
@@ -930,12 +899,34 @@ ASTExpression* parse_expression(ParserContext* context) {
         CREATE_EXPR(expr, ASTExpression_Break, EXPR_BREAK, tok_loc);
         
         ret_expr = (ASTExpression*)expr;
+
+    } else if (try_match_word(K_ENUM)) {
+        skip_space();
+        
+        ASTExpression_Enum* enu = parse_enum(context, tok_loc);
+        enu->type = register_type(context->compilation->typeTree, TYPE_ENUM, cstr(enu->name));
+        enu->type->enym.enym = enu;
+        // array_push(&block_expr->enums, &enu);
+
+        ret_expr = enu;
+
+    } else if (try_match_word(K_STRUCT)) {
+        skip_space();
+        
+        ASTExpression_Struct* struc = parse_struct(context, tok_loc);
+        // struc->type = register_type(context->compilation->typeTree, TYPE_STRUCT, cstr(struc->name));
+        struc->type = register_type(context->compilation->typeTree, TYPE_STRUCT, (cstring){});
+        struc->type->strukt.strukt = struc;
+        // array_push(&block_expr->structs, &struc);
+
+        ret_expr = struc;
+
     } else {
         
         Array_ASTExpressionP exprs;
         array_init(&exprs, 8);
 
-        Array_ASTExpressionP ops;
+        Array_Operand ops;
         array_init(&ops, 8);
 
         bool expect_value = true;
@@ -1085,7 +1076,7 @@ ASTExpression* parse_expression(ParserContext* context) {
 
                     array_push(&exprs, (ASTExpression**)&expr);
                 } else if (tok0 == '{') {
-                    ASTExpression* expr = (ASTExpression*)parse_block_expression(context, false);
+                    ASTExpression* expr = (ASTExpression*)parse_block_expression(context, 0);
 
                     array_push(&exprs, &expr);
                 } else if (tok0 == '(') {
@@ -1099,10 +1090,13 @@ ASTExpression* parse_expression(ParserContext* context) {
                 } else if (tok0 == '-') {
                     advance();
 
-                    CREATE_EXPR(expr, ASTExpression_Unary, EXPR_UNARY, tok0_loc);
-                    expr->op_kind = EXPR_OP_SUB;
+                    Operand newop = {};
+                    CREATE_EXPR(expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
+                    expr->name = string_clone_cptr("-V");
+                    newop.op_kind = EXPR_OP_UNARY_SUB;
+                    newop.expr = expr;
 
-                    array_push(&ops, (ASTExpression**)&expr);
+                    array_push(&ops, &newop);
                     continue;
                 } else {
                     parse_error(tok0_loc, "Not a valid token for expression (primary value)");
@@ -1110,95 +1104,85 @@ ASTExpression* parse_expression(ParserContext* context) {
                 expect_value = false;
                 continue;
             } else {
-                ASTExpression_Unary* unary_op = NULL;
+                ASTExpression_Call* unary_call_expr = NULL;
                 // @TODO Check if token has whitespace before it.
 
                 if (tok0 == '&') {
                 // if (tok0 == '&' && !HAS_PRE_WHITESPACE(tok0)) {
-                    SET_EXPR(unary_op, ASTExpression_Unary, EXPR_UNARY, tok0_loc);
-                    unary_op->op_kind = EXPR_OP_ADDRESS_OF;
+                    SET_EXPR(unary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
+                    unary_call_expr->name = string_clone_cptr("V&");
                 // } else if (tok0 == '^' && !HAS_PRE_WHITESPACE(tok0)) {
                 } else if (tok0 == '^') {
-                    SET_EXPR(unary_op, ASTExpression_Unary, EXPR_UNARY, tok0_loc);
-                    unary_op->op_kind = EXPR_OP_DEREF;
+                // } else if (tok0 == '^' || tok0 == '*') {
+                    SET_EXPR(unary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
+                    unary_call_expr->name = string_clone_cptr("V^");
                 } else if (tok0 == '~') {
-                    SET_EXPR(unary_op, ASTExpression_Unary, EXPR_UNARY, tok0_loc);
-                    unary_op->op_kind = EXPR_OP_BITWISE_NEGATE;
+                    SET_EXPR(unary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
+                    unary_call_expr->name = string_clone_cptr("V~");
                 } else if (tok0 == '!') {
-                    SET_EXPR(unary_op, ASTExpression_Unary, EXPR_UNARY, tok0_loc);
-                    unary_op->op_kind = EXPR_OP_LOGICAL_NOT;
+                    SET_EXPR(unary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
+                    unary_call_expr->name = string_clone_cptr("V!");
                 }
-                if (unary_op) {
+                if (unary_call_expr) {
                     advance();
-                    unary_op->expr = exprs.ptr[exprs.len-1];
-                    exprs.ptr[exprs.len-1] = (ASTExpression*)unary_op;
+                    
+                    ASTExpression_Call_Argument argument = {};
+                    argument.expr = exprs.ptr[exprs.len-1];
+                    argument.location = tok0_loc;
+                    array_push(&unary_call_expr->arguments, &argument);
+                    exprs.ptr[exprs.len-1] = (ASTExpression*)unary_call_expr;
                     continue;
                 }
 
-                ASTExpression_Binary* operation = NULL;
+                Operand operand = {};
+                ASTExpression_Call* binary_call_expr = NULL;
+
+                #define SINGLE_OP(OP_KIND, FN_NAME) \
+                    SET_EXPR(binary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc); \
+                    binary_call_expr->name = string_clone_cptr(FN_NAME); \
+                    operand.op_kind = OP_KIND;
+                #define DOUBLE_OP(OP_KIND, FN_NAME) \
+                    advance(); \
+                    SET_EXPR(binary_call_expr, ASTExpression_Call, EXPR_CALL, tok0_loc); \
+                    binary_call_expr->name = string_clone_cptr(FN_NAME); \
+                    operand.op_kind = OP_KIND;
                 
                 if (tok0 == '+') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_ADD;
+                    SINGLE_OP(EXPR_OP_ADD, "V+V")
                 } else if (tok0 == '-') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_SUB;
+                    SINGLE_OP(EXPR_OP_SUB, "V-V")
                 } else if (tok0 == '*') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_MUL;
+                    SINGLE_OP(EXPR_OP_MUL, "V*V")
                 } else if (tok0 == '/') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_DIV;
+                    SINGLE_OP(EXPR_OP_DIV, "V/V")
                 } else if (tok0 == '%') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_MODULO;
+                    SINGLE_OP(EXPR_OP_MODULO, "V%V")
                 } else if (tok0 == '&' && tok1 == '&') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_LOGICAL_AND;
+                    DOUBLE_OP(EXPR_OP_LOGICAL_AND, "V&&V")
                 } else if (tok0 == '|' && tok1 == '|') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_LOGICAL_OR;
+                    DOUBLE_OP(EXPR_OP_LOGICAL_OR, "V||V")
                 } else if (tok0 == '=' && tok1 == '=') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_EQUAL;
+                    DOUBLE_OP(EXPR_OP_EQUAL, "V==V")
                 } else if (tok0 == '!' && tok1 == '=') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_NOT_EQUAL;
+                    DOUBLE_OP(EXPR_OP_NOT_EQUAL, "V!=V")
                 } else if (tok0 == '<' && tok1 == '=') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_LESS_EQUAL;
+                    DOUBLE_OP(EXPR_OP_LESS_EQUAL, "V<=V")
                 } else if (tok0 == '>' && tok1 == '=') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_GREATER_EQUAL;
+                    DOUBLE_OP(EXPR_OP_GREATER_EQUAL, "V>=V")
                 } else if (tok0 == '<' && tok1 == '<') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_BITWISE_LSHIFT;
+                    DOUBLE_OP(EXPR_OP_BITWISE_LSHIFT, "V<<V")
                 } else if (tok0 == '>' && tok1 == '>') {
-                    advance();
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_BITWISE_RSHIFT;
+                    DOUBLE_OP(EXPR_OP_BITWISE_RSHIFT, "V>>V")
                 } else if (tok0 == '<') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_LESS;
+                    DOUBLE_OP(EXPR_OP_LESS, "V<V")
                 } else if (tok0 == '>') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_GREATER;
+                    DOUBLE_OP(EXPR_OP_GREATER, "V>V")
                 } else if (tok0 == '^') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_BITWISE_XOR;
+                    DOUBLE_OP(EXPR_OP_BITWISE_XOR, "V^V")
                 } else if (tok0 == '&') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_BITWISE_AND;
+                    DOUBLE_OP(EXPR_OP_BITWISE_AND, "V&V")
                 } else if (tok0 == '|') {
-                    SET_EXPR(operation, ASTExpression_Binary, EXPR_BINARY, tok0_loc);
-                    operation->op_kind = EXPR_OP_BITWISE_OR;
+                    DOUBLE_OP(EXPR_OP_BITWISE_OR, "V|V")
                 } else if (tok0 == '.') {
                     advance();
                     skip_space();
@@ -1227,47 +1211,48 @@ ASTExpression* parse_expression(ParserContext* context) {
                     exprs.ptr[exprs.len-1] = (ASTExpression*)expr;
                     continue;
                 } else {
-                    Array_ASTExpression_Call_PolyArgument polyargs = {};
+                    // Array_ASTExpression_Call_PolyArgument polyargs = {};
                     
-                    bool parsed_poly_args = false;
-                    // @TODO Check white for polymorphic functions?
-                    if (tok0 == '<') {
-                    // if (tok0 == '<' && !HAS_PRE_WHITESPACE(tok0)) {
-                        advance();
-                        parsed_poly_args = true;
+                    // bool parsed_poly_args = false;
+                    // // @TODO Check white for polymorphic functions?
+                    // if (tok0 == '<') {
+                    // // if (tok0 == '<' && !HAS_PRE_WHITESPACE(tok0)) {
+                    //     advance();
+                    //     parsed_poly_args = true;
                         
-                        while (true) {
-                            skip_space();
-                            Rune tok = peek_rune(0);
-                            if (tok == '>') {
-                                advance();
-                                break;
-                            }
-                            ASTExpression_Call_PolyArgument arg = {};
-                            arg.expr = parse_expression(context);
-                            array_push(&polyargs, &arg);
-                            skip_space();
+                    //     while (true) {
+                    //         skip_space();
+                    //         Rune tok = peek_rune(0);
+                    //         if (tok == '>') {
+                    //             advance();
+                    //             break;
+                    //         }
+                    //         ASTExpression_Call_PolyArgument arg = {};
+                    //         arg.expr = parse_expression(context);
+                    //         array_push(&polyargs, &arg);
+                    //         skip_space();
 
-                            SourceLocation tok_loc = srcloc();
-                            tok = peek_rune(0);
+                    //         SourceLocation tok_loc = srcloc();
+                    //         tok = peek_rune(0);
 
-                            if (tok == '>') {
-                                continue;
-                            } else if (tok == ',') {
-                                advance();
-                                continue;
-                            } else {
-                                parse_error(tok_loc, "Expected '>' or ',' to continue or end polymorphic arguments.");
-                            }
-                        }
-                    }
+                    //         if (tok == '>') {
+                    //             continue;
+                    //         } else if (tok == ',') {
+                    //             advance();
+                    //             continue;
+                    //         } else {
+                    //             parse_error(tok_loc, "Expected '>' or ',' to continue or end polymorphic arguments.");
+                    //         }
+                    //     }
+                    // }
                     skip_space();
 
-                    if (tok0 == '(' || parsed_poly_args) {
+                    // if (tok0 == '(' || parsed_poly_args) {
+                    if (tok0 == '(') {
                         match_rune('(');
                         
                         CREATE_EXPR(expr, ASTExpression_Call, EXPR_CALL, tok0_loc);
-                        expr->polymorphic_args = polyargs;
+                        // expr->polymorphic_args = polyargs;
                         
                         while (true) {
                             skip_space();
@@ -1323,9 +1308,11 @@ ASTExpression* parse_expression(ParserContext* context) {
 
                     end_of_expression = true;
                 }
-                if (operation) {
+                
+                if (binary_call_expr) {
                     advance();
-                    array_push(&ops, (ASTExpression**)&operation);
+                    operand.expr = binary_call_expr;
+                    array_push(&ops, &operand);
                 }
                 expect_value = true;
             }
@@ -1335,33 +1322,43 @@ ASTExpression* parse_expression(ParserContext* context) {
                     break;
                 }
 
-                ASTExpression_Binary* op_last  = (ASTExpression_Binary*)array_get(&ops, ops.len-1);
-                ASTExpression_Binary* op_last2 = ops.len >= 2 ? (ASTExpression_Binary*)array_get(&ops, ops.len-2) : NULL;
+                Operand op_last  = array_get(&ops, ops.len-1);
+                Operand op_last2 = ops.len >= 2 ? array_get(&ops, ops.len-2) : (Operand){};
 
-                if (op_last->kind == EXPR_UNARY && op_last->op_kind == EXPR_OP_SUB) {
-                    ASTExpression_Unary* op = (ASTExpression_Unary*)op_last;
-                    op->expr = exprs.ptr[exprs.len-1];
-                    exprs.ptr[exprs.len-1] = (ASTExpression*)op;
+                if (op_last.op_kind == EXPR_OP_UNARY_SUB) {
+                    ASTExpression_Call_Argument argument = {};
+                    argument.location = op_last.expr->location;
+                    argument.expr = exprs.ptr[exprs.len-1];
+                    array_push(&op_last.expr->arguments, &argument);
+                    exprs.ptr[exprs.len-1] = op_last.expr;
                     array_pop(&ops);
                     continue;
                 }
 
-                int op_prec = op_precedence(op_last->op_kind);
-                int op_prec2 = ops.len >= 2 ? op_precedence(op_last2->op_kind) : -1;
+                int op_prec = op_precedence(op_last.op_kind);
+                int op_prec2 = ops.len >= 2 ? op_precedence(op_last2.op_kind) : -1;
 
-                if (op_last2 && op_prec2 >= op_prec) {
+                if (op_last2.expr && op_prec2 >= op_prec) {
                     // COMBINE OP LAST2
                     ASSERT(exprs.len >= 2);
 
                     ASTExpression* expr0 = array_get(&exprs, exprs.len-1);
                     ASTExpression* expr1 = array_get(&exprs, exprs.len-2);
 
-                    op_last2->right = expr0;
-                    op_last2->left = expr1;
-                    exprs.ptr[exprs.len-2] = (ASTExpression*)op_last2;
+                    ASTExpression_Call_Argument argument_left = {};
+                    argument_left.location = op_last.expr->location;
+                    argument_left.expr = expr1;
+                    array_push(&op_last2.expr->arguments, &argument_left);
+                    
+                    ASTExpression_Call_Argument argument_right = {};
+                    argument_right.location = op_last.expr->location;
+                    argument_right.expr = expr0;
+                    array_push(&op_last2.expr->arguments, &argument_right);
+
+                    exprs.ptr[exprs.len-2] = op_last2.expr;
 
                     array_pop(&exprs);
-                    ops.ptr[ops.len-2] = (ASTExpression*)op_last;
+                    ops.ptr[ops.len-2] = op_last;
                     array_pop(&ops);
 
                 } else if (end_of_expression) {
@@ -1371,9 +1368,17 @@ ASTExpression* parse_expression(ParserContext* context) {
                     ASTExpression* expr0 = array_get(&exprs, exprs.len-1);
                     ASTExpression* expr1 = array_get(&exprs, exprs.len-2);
 
-                    op_last->right = expr0;
-                    op_last->left = expr1;
-                    exprs.ptr[exprs.len-2] = (ASTExpression*)op_last;
+                    ASTExpression_Call_Argument argument_left = {};
+                    argument_left.location = op_last.expr->location;
+                    argument_left.expr = expr1;
+                    array_push(&op_last.expr->arguments, &argument_left);
+                    
+                    ASTExpression_Call_Argument argument_right = {};
+                    argument_right.location = op_last.expr->location;
+                    argument_right.expr = expr0;
+                    array_push(&op_last.expr->arguments, &argument_right);
+
+                    exprs.ptr[exprs.len-2] = op_last.expr;
 
                     array_pop(&exprs);
                     array_pop(&ops);
@@ -1546,7 +1551,7 @@ ASTFunction* parse_function(ParserContext* context) {
 
     Rune tok_body = peek_rune(0);
     if (tok_body == '{') {
-        ASTExpression* body = (ASTExpression*)parse_block_expression(context, false);
+        ASTExpression* body = (ASTExpression*)parse_block_expression(context, 0);
         out_function->body = body;
     }
     
@@ -1565,22 +1570,22 @@ ASTFunction* parse_function(ParserContext* context) {
     return out_function;
 }
 
-ASTEnum* parse_enum(ParserContext* context) {
+ASTExpression_Enum* parse_enum(ParserContext* context, SourceLocation enum_loc) {
     PROFILE_START();
     // match_word(T_ENUM);
 
     // advance();
 
-    SourceLocation name_loc = srcloc();
-    cstring name = match_id();
+    // SourceLocation name_loc = srcloc();
+    // cstring name = match_id();
     skip_space();
     // check_error_ext(tok, "Expected an identifier.");
     
     // cstring name = DATA_FROM_IDENTIFIER(tok);
     
-    ASTEnum* out_enum = HEAP_ALLOC_OBJECT(ASTEnum);
-    out_enum->name      = string_clone_cstr(name);
-    out_enum->location  = name_loc;
+    CREATE_EXPR(out_enum, ASTExpression_Enum, EXPR_ENUM, enum_loc);
+    // out_enum->name      = string_clone_cstr(name);
+    // out_enum->location  = enum_loc;
 
     Rune tok = peek_rune(0);
     if (tok == ':') {
@@ -1634,17 +1639,17 @@ ASTEnum* parse_enum(ParserContext* context) {
 }
 
 
-ASTStruct* parse_struct(ParserContext* context) {
+ASTExpression_Struct* parse_struct(ParserContext* context, SourceLocation struct_loc) {
     PROFILE_START();
     // match(T_STRUCT);
 
-    SourceLocation name_loc = srcloc();
-    cstring name = match_id();
+    // SourceLocation name_loc = srcloc();
+    // cstring name = match_id();
     skip_space();
 
-    ASTStruct* out_struct = HEAP_ALLOC_OBJECT(ASTStruct);
-    out_struct->name      = string_clone_cstr(name);
-    out_struct->location  = name_loc;
+    CREATE_EXPR(out_struct, ASTExpression_Struct, EXPR_STRUCT, struct_loc);
+    // out_struct->name      = string_clone_cstr(name);
+    // out_struct->location  = struct_loc;
 
     match_rune('{');
 
@@ -1886,9 +1891,15 @@ void _parse_error(ParserContext* context, SourceLocation loc, char* fmt, ...) {
 
 static SourceLocation _srcloc(ParserContext* context) {
     // @TODO Handle out of bounds
-    SourceLocation loc;
+    SourceLocation loc = {};
     loc.import_id = context->import->import_id;
     loc.position = context->head;
+
+    #ifdef DEBUG_BUILD
+    loc.path = context->import->path.ptr;
+    compute_source_info(context->import, loc, &loc.line, NULL, NULL);
+    #endif
+
     return loc;
 }
 

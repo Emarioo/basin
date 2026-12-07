@@ -43,7 +43,7 @@ endif
 
 
 .PHONY: test
-test: $(RUNNER) basin_compiler $(OBJDIR)/testutil.o
+test: $(RUNNER) basin_compiler
 	$(SILENT) $(RUNNER) $(RUNNER_ARGS) || $(EXIT_CMD)
 
 

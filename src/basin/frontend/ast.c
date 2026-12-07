@@ -40,31 +40,31 @@ bool find_identifier(cstring name, AST* ast, ASTExpression_Block* block, FindRes
     FIND(constants, f_constant, ASTConstant, FOUND_CONSTANT)
     FIND(globals,   f_global,   ASTGlobal,   FOUND_GLOBAL)
     FIND(variables, f_variable, ASTVariable, FOUND_VARIABLE)
-    FIND(structs,   f_struct,   ASTStruct,   FOUND_STRUCT)
+    // FIND(structs,   f_struct,   ASTStruct,   FOUND_STRUCT)
     FIND(functions, f_function, ASTFunction, FOUND_FUNCTION)
     FINDP(libraries, f_library,  ASTLibrary,  FOUND_LIBRARY)
 
-    for (int i=0;i<block->enums.len;i++) {
-        ASTEnum* v = block->enums.ptr[i];
-        if (string_equal(name, cstr(v->name))) {
-            result->block = block;
-            result->f_enum = v;
-            result->kind = FOUND_ENUM;
-            return true;
-        }
-        // if (v->share) {
-        //     for (int j=0;j<block->enums.len;j++) {
-        //         ASTEnum_Member* m = &block->enums.ptr[i]->members.ptr[j];
+    // for (int i=0;i<block->enums.len;i++) {
+    //     ASTEnum* v = block->enums.ptr[i];
+    //     if (string_equal(name, cstr(v->name))) {
+    //         result->block = block;
+    //         result->f_enum = v;
+    //         result->kind = FOUND_ENUM;
+    //         return true;
+    //     }
+    //     // if (v->share) {
+    //     //     for (int j=0;j<block->enums.len;j++) {
+    //     //         ASTEnum_Member* m = &block->enums.ptr[i]->members.ptr[j];
                 
-        //         if (string_equal(name, cstr(m->name))) {
-        //             result->block = block;
-        //             result->f_enum_member = m;
-        //             result->kind = FOUND_ENUM_MEMBER;
-        //             return true;
-        //         }
-        //     }
-        // }
-    }
+    //     //         if (string_equal(name, cstr(m->name))) {
+    //     //             result->block = block;
+    //     //             result->f_enum_member = m;
+    //     //             result->kind = FOUND_ENUM_MEMBER;
+    //     //             return true;
+    //     //         }
+    //     //     }
+    //     // }
+    // }
 
     #undef FIND
 
@@ -136,14 +136,14 @@ void print_expression(ASTExpression* _expr, int depth) {
                 print_indent(depth);
                 print_function(expr->functions.ptr[i], depth + 1);
             }
-            for (int i=0;i<expr->structs.len;i++) {
-                print_indent(depth);
-                print_struct(expr->structs.ptr[i], depth + 1);
-            }
-            for (int i=0;i<expr->enums.len;i++) {
-                print_indent(depth);
-                print_enum(expr->enums.ptr[i], depth + 1);
-            }
+            // for (int i=0;i<expr->structs.len;i++) {
+            //     print_indent(depth);
+            //     print_struct(expr->structs.ptr[i], depth + 1);
+            // }
+            // for (int i=0;i<expr->enums.len;i++) {
+            //     print_indent(depth);
+            //     print_enum(expr->enums.ptr[i], depth + 1);
+            // }
             for (int i=0;i<expr->globals.len;i++) {
                 print_indent(depth);
                 print_global(expr->globals.ptr[i], depth + 1);
@@ -236,13 +236,17 @@ void print_expression(ASTExpression* _expr, int depth) {
         case EXPR_CALL: {
             ASTExpression_Call* expr = (ASTExpression_Call*)_expr;
             printf("CALL ");
-            print_expression(expr->expr, depth + 1);
-
-            for (int i=0;i<expr->polymorphic_args.len;i++) {
-                print_indent(depth);
-                printf("polyarg%d: ", i);
-                print_expression(expr->polymorphic_args.ptr[i].expr, depth + 1);
+            if (expr->expr) {
+                print_expression(expr->expr, depth + 1);
+            } else {
+                printf("%s\n", expr->name.ptr);
             }
+
+            // for (int i=0;i<expr->polymorphic_args.len;i++) {
+            //     print_indent(depth);
+            //     printf("polyarg%d: ", i);
+            //     print_expression(expr->polymorphic_args.ptr[i].expr, depth + 1);
+            // }
 
             for (int i=0;i<expr->arguments.len;i++) {
                 print_indent(depth);
@@ -257,15 +261,6 @@ void print_expression(ASTExpression* _expr, int depth) {
         case EXPR_RETURN: {
             ASTExpression_Return* expr = (ASTExpression_Return*)_expr;
             printf("RETURN\n");
-
-            for (int i=0;i<expr->exprs.len;i++) {
-                print_indent(depth);
-                print_expression(expr->exprs.ptr[i], depth + 1);
-            }
-        } break;
-        case EXPR_YIELD: {
-            ASTExpression_Yield* expr = (ASTExpression_Yield*)_expr;
-            printf("YIELD\n");
 
             for (int i=0;i<expr->exprs.len;i++) {
                 print_indent(depth);
@@ -328,47 +323,47 @@ void print_expression(ASTExpression* _expr, int depth) {
                 default: fprintf(stderr, "print literal, missing literal kind %d\n", expr->literal_kind); ASSERT(false);
             }
         } break;
-        case EXPR_UNARY: {
-            ASTExpression_Unary* expr = (ASTExpression_Unary*)_expr;
-            switch (expr->op_kind) {
-                       case EXPR_OP_ADDRESS_OF:     printf("ADDRESS_OF\n");
-                break; case EXPR_OP_DEREF:          printf("DEREF\n");
-                break; case EXPR_OP_BITWISE_NEGATE: printf("BITWISE_NEGATE\n");
-                break; case EXPR_OP_LOGICAL_NOT:    printf("LOGICAL_NOT\n");
-                break; case EXPR_OP_SUB:            printf("SUB\n");
-                break; default: fprintf(stderr, "print unary, missing op kind %d\n", expr->op_kind); ASSERT(false);
-            }
-            print_indent(depth);
-            print_expression(expr->expr, depth + 1);
-        } break;
-        case EXPR_BINARY: {
-            ASTExpression_Binary* expr = (ASTExpression_Binary*)_expr;
-            switch (expr->op_kind) {
-                       case EXPR_OP_ADD:            printf("ADD\n");
-                break; case EXPR_OP_SUB:            printf("SUB\n");
-                break; case EXPR_OP_MUL:            printf("MUL\n");
-                break; case EXPR_OP_DIV:            printf("DIV\n");
-                break; case EXPR_OP_MODULO:         printf("MODULO\n");
-                break; case EXPR_OP_LESS:           printf("LESS\n");
-                break; case EXPR_OP_GREATER:        printf("GREATER\n");
-                break; case EXPR_OP_LESS_EQUAL:     printf("LESS_EQUAL\n");
-                break; case EXPR_OP_GREATER_EQUAL:  printf("GREATER_EQUAL\n");
-                break; case EXPR_OP_EQUAL:          printf("EQUAL\n");
-                break; case EXPR_OP_NOT_EQUAL:      printf("NOT_EQUAL\n");
-                break; case EXPR_OP_BITWISE_OR:     printf("BITWISE_OR\n");
-                break; case EXPR_OP_BITWISE_AND:    printf("BITWISE_AND\n");
-                break; case EXPR_OP_BITWISE_XOR:    printf("BITWISE_XOR\n");
-                break; case EXPR_OP_BITWISE_LSHIFT: printf("BITWISE_LSHIFT\n");
-                break; case EXPR_OP_BITWISE_RSHIFT: printf("BITWISE_RSHIFT\n");
-                break; case EXPR_OP_LOGICAL_AND:    printf("LOGICAL_AND\n");
-                break; case EXPR_OP_LOGICAL_OR:     printf("LOGICAL_OR\n");
-                break; default: fprintf(stderr, "print unary, missing op kind %d\n", expr->op_kind); ASSERT(false);
-            }
-            print_indent(depth);
-            print_expression(expr->left, depth + 1);
-            print_indent(depth);
-            print_expression(expr->right, depth + 1);
-        } break;
+        // case EXPR_UNARY: {
+        //     ASTExpression_Unary* expr = (ASTExpression_Unary*)_expr;
+        //     switch (expr->op_kind) {
+        //                case EXPR_OP_ADDRESS_OF:     printf("ADDRESS_OF\n");
+        //         break; case EXPR_OP_DEREF:          printf("DEREF\n");
+        //         break; case EXPR_OP_BITWISE_NEGATE: printf("BITWISE_NEGATE\n");
+        //         break; case EXPR_OP_LOGICAL_NOT:    printf("LOGICAL_NOT\n");
+        //         break; case EXPR_OP_SUB:            printf("SUB\n");
+        //         break; default: fprintf(stderr, "print unary, missing op kind %d\n", expr->op_kind); ASSERT(false);
+        //     }
+        //     print_indent(depth);
+        //     print_expression(expr->expr, depth + 1);
+        // } break;
+        // case EXPR_BINARY: {
+        //     ASTExpression_Binary* expr = (ASTExpression_Binary*)_expr;
+        //     switch (expr->op_kind) {
+        //                case EXPR_OP_ADD:            printf("ADD\n");
+        //         break; case EXPR_OP_SUB:            printf("SUB\n");
+        //         break; case EXPR_OP_MUL:            printf("MUL\n");
+        //         break; case EXPR_OP_DIV:            printf("DIV\n");
+        //         break; case EXPR_OP_MODULO:         printf("MODULO\n");
+        //         break; case EXPR_OP_LESS:           printf("LESS\n");
+        //         break; case EXPR_OP_GREATER:        printf("GREATER\n");
+        //         break; case EXPR_OP_LESS_EQUAL:     printf("LESS_EQUAL\n");
+        //         break; case EXPR_OP_GREATER_EQUAL:  printf("GREATER_EQUAL\n");
+        //         break; case EXPR_OP_EQUAL:          printf("EQUAL\n");
+        //         break; case EXPR_OP_NOT_EQUAL:      printf("NOT_EQUAL\n");
+        //         break; case EXPR_OP_BITWISE_OR:     printf("BITWISE_OR\n");
+        //         break; case EXPR_OP_BITWISE_AND:    printf("BITWISE_AND\n");
+        //         break; case EXPR_OP_BITWISE_XOR:    printf("BITWISE_XOR\n");
+        //         break; case EXPR_OP_BITWISE_LSHIFT: printf("BITWISE_LSHIFT\n");
+        //         break; case EXPR_OP_BITWISE_RSHIFT: printf("BITWISE_RSHIFT\n");
+        //         break; case EXPR_OP_LOGICAL_AND:    printf("LOGICAL_AND\n");
+        //         break; case EXPR_OP_LOGICAL_OR:     printf("LOGICAL_OR\n");
+        //         break; default: fprintf(stderr, "print unary, missing op kind %d\n", expr->op_kind); ASSERT(false);
+        //     }
+            // print_indent(depth);
+            // print_expression(expr->left, depth + 1);
+            // print_indent(depth);
+            // print_expression(expr->right, depth + 1);
+        // } break;
         default: fprintf(stderr, "print_expression, missing expr kind %d\n", _expr->kind); ASSERT(false);
     }
 }
@@ -390,12 +385,12 @@ void print_function(ASTFunction* func, int depth) {
         print_expression(func->body, depth + 1);
     }
 }
-void print_struct(ASTStruct* struc, int depth) {
-    printf("STRUCT %s\n", struc->name.ptr);
-}
-void print_enum(ASTEnum* enu, int depth) {
-    printf("ENUM %s : %s\n", enu->name.ptr, enu->baseTypeName.ptr);
-}
+// void print_struct(ASTStruct* struc, int depth) {
+//     printf("STRUCT %s\n", struc->name.ptr);
+// }
+// void print_enum(ASTEnum* enu, int depth) {
+//     printf("ENUM %s : %s\n", enu->name.ptr, enu->baseTypeName.ptr);
+// }
 void print_global(ASTGlobal* object, int depth) {
     printf("GLOBAL %s : %s\n", object->name.ptr, object->type_name.ptr);
     if (object->value)

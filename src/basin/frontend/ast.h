@@ -14,31 +14,36 @@ typedef enum {
     EXPR_WHILE,
     EXPR_IF,
     EXPR_SWITCH,
-    EXPR_CALL,
     EXPR_RETURN,
-    EXPR_YIELD,
     EXPR_CONTINUE,
     EXPR_BREAK,
-    EXPR_ASSEMBLY,
+
+    EXPR_STRUCT,
+    EXPR_ENUM,
+    EXPR_FUNCTION,
 
     EXPR_ASSIGN,
     EXPR_MEMBER,
     EXPR_CAST,
+    EXPR_CALL,
 
     EXPR_IDENTIFIER,
     EXPR_INITIALIZER,
     EXPR_LITERAL,
+    EXPR_ASSEMBLY,
 
-    EXPR_UNARY,
-    EXPR_BINARY,
+    // EXPR_UNARY,
+    // EXPR_BINARY,
 } _ExpressionKind;
 
 typedef enum {
+    EXPR_OP_NONE,
     EXPR_OP_ADD,
     EXPR_OP_SUB,
     EXPR_OP_MUL,
     EXPR_OP_DIV,
     EXPR_OP_MODULO,
+    EXPR_OP_UNARY_SUB,
 
     EXPR_OP_LESS,
     EXPR_OP_GREATER,
@@ -169,6 +174,36 @@ typedef struct {
 
 DEF_ARRAY(ASTExpression_Call_PolyArgument);
 
+
+typedef struct {
+    SourceLocation location;
+    string         name;
+    ASTType        type_name;
+    ASTExpression* default_value;
+    u32            bitOffset;
+    TypeInstance*  type;
+} ASTStruct_Field;
+
+DEF_ARRAY(ASTStruct_Field);
+
+typedef struct {
+    SourceLocation location;
+    string name;
+    ASTExpression* default_value;
+} ASTEnum_Member;
+
+DEF_ARRAY(ASTEnum_Member);
+
+
+typedef struct {
+    string         name;
+    ASTExpression* expr;
+} ASTBinding;
+
+typedef ASTBinding* ASTBindingP;
+
+DEF_ARRAY(ASTBindingP);
+
 #ifdef DEBUG_BUILD
 
 typedef struct ASTExpression ASTExpression_Block;
@@ -186,7 +221,9 @@ typedef struct ASTExpression ASTExpression_While;
 typedef struct ASTExpression ASTExpression_If;
 typedef struct ASTExpression ASTExpression_Switch;
 typedef struct ASTExpression ASTExpression_Return;
-typedef struct ASTExpression ASTExpression_Yield;
+typedef struct ASTExpression ASTExpression_Struct;
+typedef struct ASTExpression ASTExpression_Enum;
+typedef struct ASTExpression ASTExpression_Function;
 typedef struct ASTExpression ASTExpression;
 
 struct ASTExpression {
@@ -251,7 +288,7 @@ struct ASTExpression {
     ASTExpression* selector;
     Array_ASTExpression_Switch_Case cases;
     
-    // ASTExpression_Return, ASTExpression_Yield
+    // ASTExpression_Return
     Array_ASTExpressionP exprs;
 
     // ASTExpressionBlock
@@ -269,11 +306,27 @@ struct ASTExpression {
     Array_ASTGlobalP     globals;
     Array_ASTConstantP   constants;
     Array_ASTFunctionP   functions;
-    Array_ASTEnumP       enums;
-    Array_ASTStructP     structs;
+    Array_ASTBindingP     bindings;
+    // Array_ASTEnumP       enums;
+    // Array_ASTStructP     structs;
 
     // list of expressions
     Array_ASTExpressionP expressions;
+    
+    // ASTExpression_Struct
+        // SourceLocation location;
+    // string name;
+    Array_ASTStruct_Field fields;
+    // TypeInstance*  type;
+    bool typeChecked;
+
+    // SourceLocation location;
+    // string         name;
+    ASTType        baseTypeName;
+    TypeInstance*  baseType;
+    Array_ASTEnum_Member members;
+    // TypeInstance*  type;
+    // bool           typeChecked;
 };
 
 
@@ -281,6 +334,8 @@ struct ASTExpression {
 
 typedef struct ASTExpression_Block ASTExpression_Block;
 
+typedef struct ASTExpression_Enum ASTExpression_Enum;
+typedef struct ASTExpression_Struct ASTExpression_Struct;
 
 typedef struct ASTExpression {
     NODE_BASE
@@ -300,20 +355,42 @@ typedef struct {
     ASTType type_name;
 } ASTExpression_Cast;
 
-typedef struct {
+// typedef struct {
+//     NODE_BASE
+
+//     OperatorKind op_kind;
+//     ASTExpression* expr;
+// } ASTExpression_Unary;
+
+// typedef struct {
+//     NODE_BASE
+
+//     OperatorKind op_kind;
+//     ASTExpression* left;
+//     ASTExpression* right;
+// } ASTExpression_Binary;
+
+
+struct ASTExpression_Struct {
     NODE_BASE
 
-    OperatorKind op_kind;
-    ASTExpression* expr;
-} ASTExpression_Unary;
+    // string name;
+    Array_ASTStruct_Field fields;
+    TypeInstance*  type;
+    bool typeChecked;
+};
 
-typedef struct {
+
+struct ASTExpression_Enum {
     NODE_BASE
 
-    OperatorKind op_kind;
-    ASTExpression* left;
-    ASTExpression* right;
-} ASTExpression_Binary;
+    string         name;
+    ASTType        baseTypeName;
+    TypeInstance*  baseType;
+    Array_ASTEnum_Member members;
+    TypeInstance*  type;
+    bool           typeChecked;
+};
 
 typedef struct {
     NODE_BASE
@@ -343,6 +420,7 @@ typedef struct {
 typedef struct {
     NODE_BASE
 
+    string name; // if empty look at expr
     ASTExpression* expr; // identifier or expr that evaluates to function pointer
     Array_ASTExpression_Call_PolyArgument polymorphic_args;
     Array_ASTExpression_Call_Argument arguments;
@@ -392,7 +470,8 @@ typedef struct {
     NODE_BASE
 
     Array_ASTExpressionP exprs;
-} ASTExpression_Return, ASTExpression_Yield;
+} ASTExpression_Return;
+
 
 struct ASTExpression_Block {
     NODE_BASE
@@ -411,8 +490,9 @@ struct ASTExpression_Block {
     Array_ASTGlobalP     globals;
     Array_ASTConstantP   constants;
     Array_ASTFunctionP   functions;
-    Array_ASTEnumP       enums;
-    Array_ASTStructP     structs;
+    Array_ASTBindingP     bindings;
+    // Array_ASTEnumP       enums;
+    // Array_ASTStructP     structs;
 
     // list of expressions
     Array_ASTExpressionP expressions;
@@ -466,17 +546,6 @@ typedef struct {
 
 DEF_ARRAY(ASTFunction_Parameter);
 
-typedef struct {
-    SourceLocation location;
-    string         name;
-    ASTType        type_name;
-    ASTExpression* default_value;
-    u32            bitOffset;
-    TypeInstance*  type;
-} ASTStruct_Field;
-
-DEF_ARRAY(ASTStruct_Field);
-
 struct ASTFunction {
     SourceLocation location;
     string name;
@@ -510,32 +579,6 @@ struct ASTVariable {
     ASTType        type_name;
     TypeInstance*  type;
     int            frame_offset;
-};
-
-struct ASTStruct {
-    SourceLocation location;
-    string name;
-    Array_ASTStruct_Field fields;
-    TypeInstance*  type;
-    bool typeChecked;
-};
-
-typedef struct {
-    SourceLocation location;
-    string name;
-    ASTExpression* default_value;
-} ASTEnum_Member;
-
-DEF_ARRAY(ASTEnum_Member);
-
-struct ASTEnum {
-    SourceLocation location;
-    string         name;
-    ASTType        baseTypeName;
-    TypeInstance*  baseType;
-    Array_ASTEnum_Member members;
-    TypeInstance*  type;
-    bool           typeChecked;
 };
 
 

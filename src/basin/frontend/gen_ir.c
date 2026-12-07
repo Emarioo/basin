@@ -258,14 +258,14 @@ IRValue generate_reference(GenIRContext* context, ASTExpression* _expression) {
                 case FOUND_VARIABLE: {
                     int offset = result.f_variable->frame_offset;
 
-                    ir_value.regnum = INVALID_REG_NUM;
-                    ir_value.section = SECTION_ID_STACK;
-                    ir_value.offset = offset;
-                    _expression->type = result.f_variable->type;
+                    // ir_value.regnum = INVALID_REG_NUM;
+                    // ir_value.section = SECTION_ID_STACK;
+                    // ir_value.offset = offset;
+                    // _expression->type = result.f_variable->type;
             
 
-                    // ir_value.regnum = allocate_register(context);
-                    // ir_address_of_variable(builder, ir_value.regnum, SECTION_ID_STACK, offset);
+                    ir_value.regnum = allocate_register(context);
+                    ir_address_of_variable(builder, ir_value.regnum, SECTION_ID_STACK, offset);
                 } break;
                 // case FOUND_GLOBAL:
                 // case FOUND_CONSTANT:
@@ -318,6 +318,49 @@ IRValue generate_call(GenIRContext* context, ASTExpression_Call* expr_call) {
     // @TODO Handle polymorphic arguments
     ASSERT(expr_call->polymorphic_args.len == 0);
     // @TODO Handle calling function pointers
+
+    IRBuilder* builder = &context->builder;
+
+    if (expr_call->name.len > 0) {
+        IRValue ir_value = {};
+        ir_value.regnum = allocate_register(context);
+
+        ASSERT(expr_call->arguments.len <= 2);
+
+        IRValue operands[2];
+        for (int i=0;i<expr_call->arguments.len;i++) {
+            operands[i] = generate_expression(context, expr_call->arguments.ptr[i].expr, 0);
+        }
+
+        if (string_equal_cstr(cstr(expr_call->name), "V+V")) {
+            ir_add(builder, ir_value.regnum, operands[0].regnum, operands[1].regnum, IR_TYPE_S64);
+        } else if (string_equal_cstr(cstr(expr_call->name), "V-V")) {
+            ir_sub(builder, ir_value.regnum, operands[0].regnum, operands[1].regnum, IR_TYPE_S64);
+        } else if (string_equal_cstr(cstr(expr_call->name), "V*V")) {
+            ir_mul(builder, ir_value.regnum, operands[0].regnum, operands[1].regnum, IR_TYPE_S64);
+        } else if (string_equal_cstr(cstr(expr_call->name), "V/V")) {
+            ir_div(builder, ir_value.regnum, operands[0].regnum, operands[1].regnum, IR_TYPE_S64);
+        } else if (string_equal_cstr(cstr(expr_call->name), "V%V")) {
+            ir_mod(builder, ir_value.regnum, operands[0].regnum, operands[1].regnum, IR_TYPE_S64);
+        } else if (string_equal_cstr(cstr(expr_call->name), "-V")) {
+            IRValue temp_value = {};
+            temp_value.regnum = allocate_register(context);
+
+            ir_imm32(builder, temp_value.regnum, 0, IR_TYPE_S64);
+            ir_sub(builder, ir_value.regnum, temp_value.regnum, operands[0].regnum, IR_TYPE_S64);
+
+            free_register(context, temp_value.regnum);
+        } else {
+            gen_error(expr_call->location, "Operation '%s' is not implemented.", expr_call->name.ptr);
+        }
+
+        for (int i=0;i<expr_call->arguments.len;i++) {
+            free_register(context, operands[i].regnum);
+        }
+
+        return ir_value;
+    }
+
     ASSERT(expr_call->expr->kind == EXPR_IDENTIFIER);
     
     ASTExpression_Identifier* expr_ident = (ASTExpression_Identifier*) expr_call->expr;
@@ -579,76 +622,76 @@ IRValue generate_expression(GenIRContext* context, ASTExpression* _expression, G
             }
             ir_ret(builder, expr_return->exprs.len, operands);
         } break;
-        case EXPR_BINARY: {
-            ASTExpression_Binary* expr_binary = (ASTExpression_Binary*) _expression;
+        // case EXPR_BINARY: {
+        //     ASTExpression_Binary* expr_binary = (ASTExpression_Binary*) _expression;
 
-            IRValue left_value = generate_expression(context, expr_binary->left, 0);
-            IRValue right_value = generate_expression(context, expr_binary->right, 0);
+        //     IRValue left_value = generate_expression(context, expr_binary->left, 0);
+        //     IRValue right_value = generate_expression(context, expr_binary->right, 0);
 
-            ir_value.regnum = allocate_register(context);
+        //     ir_value.regnum = allocate_register(context);
 
-            switch (expr_binary->op_kind) {
-                case EXPR_OP_ADD: {
-                    ir_add(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
-                } break;
-                case EXPR_OP_SUB: {
-                    ir_sub(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
-                } break;
-                case EXPR_OP_MUL: {
-                    ir_mul(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
-                } break;
-                case EXPR_OP_DIV: {
-                    ir_div(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
-                } break;
-                case EXPR_OP_MODULO: {
-                    ir_mod(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
-                } break;
+        //     switch (expr_binary->op_kind) {
+        //         case EXPR_OP_ADD: {
+        //             ir_add(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
+        //         } break;
+        //         case EXPR_OP_SUB: {
+        //             ir_sub(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
+        //         } break;
+        //         case EXPR_OP_MUL: {
+        //             ir_mul(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
+        //         } break;
+        //         case EXPR_OP_DIV: {
+        //             ir_div(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
+        //         } break;
+        //         case EXPR_OP_MODULO: {
+        //             ir_mod(builder, ir_value.regnum, left_value.regnum, right_value.regnum, IR_TYPE_S64);
+        //         } break;
 
-                case EXPR_OP_LESS:
-                case EXPR_OP_GREATER:
-                case EXPR_OP_LESS_EQUAL:
-                case EXPR_OP_GREATER_EQUAL:
-                case EXPR_OP_EQUAL:
-                case EXPR_OP_NOT_EQUAL:
+        //         case EXPR_OP_LESS:
+        //         case EXPR_OP_GREATER:
+        //         case EXPR_OP_LESS_EQUAL:
+        //         case EXPR_OP_GREATER_EQUAL:
+        //         case EXPR_OP_EQUAL:
+        //         case EXPR_OP_NOT_EQUAL:
 
-                case EXPR_OP_BITWISE_OR:
-                case EXPR_OP_BITWISE_AND:
-                case EXPR_OP_BITWISE_XOR:
-                case EXPR_OP_BITWISE_LSHIFT:
-                case EXPR_OP_BITWISE_RSHIFT:
-                case EXPR_OP_BITWISE_NEGATE:
+        //         case EXPR_OP_BITWISE_OR:
+        //         case EXPR_OP_BITWISE_AND:
+        //         case EXPR_OP_BITWISE_XOR:
+        //         case EXPR_OP_BITWISE_LSHIFT:
+        //         case EXPR_OP_BITWISE_RSHIFT:
+        //         case EXPR_OP_BITWISE_NEGATE:
 
-                case EXPR_OP_LOGICAL_NOT:
-                case EXPR_OP_LOGICAL_AND:
-                case EXPR_OP_LOGICAL_OR:
+        //         case EXPR_OP_LOGICAL_NOT:
+        //         case EXPR_OP_LOGICAL_AND:
+        //         case EXPR_OP_LOGICAL_OR:
     
-                case EXPR_OP_ADDRESS_OF:
-                case EXPR_OP_DEREF:
-                default: ASSERT(false);
-            }
+        //         case EXPR_OP_ADDRESS_OF:
+        //         case EXPR_OP_DEREF:
+        //         default: ASSERT(false);
+        //     }
 
-            free_register(context, left_value.regnum);
-            free_register(context, right_value.regnum);
-        } break;
-         case EXPR_UNARY: {
-            ASTExpression_Unary* expr_unary = (ASTExpression_Unary*) _expression;
+        //     free_register(context, left_value.regnum);
+        //     free_register(context, right_value.regnum);
+        // } break;
+        //  case EXPR_UNARY: {
+        //     ASTExpression_Unary* expr_unary = (ASTExpression_Unary*) _expression;
 
-            IRValue left_value = generate_expression(context, expr_unary->expr, 0);
+        //     IRValue left_value = generate_expression(context, expr_unary->expr, 0);
 
-            IRValue temp_value = {};
-            temp_value.regnum = allocate_register(context);
+        //     IRValue temp_value = {};
+        //     temp_value.regnum = allocate_register(context);
 
-            switch (expr_unary->op_kind) {
-                case EXPR_OP_SUB: {
-                    ir_imm32(builder, temp_value.regnum, 0, IR_TYPE_S64);
-                    ir_sub(builder, left_value.regnum, temp_value.regnum, left_value.regnum, IR_TYPE_S64);
-                } break;
-                default: ASSERT(false);
-            }
+        //     switch (expr_unary->op_kind) {
+        //         case EXPR_OP_SUB: {
+        //             ir_imm32(builder, temp_value.regnum, 0, IR_TYPE_S64);
+        //             ir_sub(builder, left_value.regnum, temp_value.regnum, left_value.regnum, IR_TYPE_S64);
+        //         } break;
+        //         default: ASSERT(false);
+        //     }
 
-            free_register(context, temp_value.regnum);
-            ir_value = left_value;
-        } break;
+        //     free_register(context, temp_value.regnum);
+        //     ir_value = left_value;
+        // } break;
         case EXPR_ASSIGN: {
             ASTExpression_Assign* expr_assign = (ASTExpression_Assign*) _expression;
 
