@@ -1,0 +1,66 @@
+
+
+import "windows" as windows
+import "linux" as linux
+
+import "basin" as basin
+
+
+
+fn main() -> s32 {
+    text : char[] = "\u03bb\"Hello \x1b[31mWorld\"\e[0m\n"
+    // write(1 + 0, text.ptr, text.len)
+    return 5
+}
+
+
+printc :: fn (chr: c32) {
+    if basin.target_os == .WINDOWS {
+        handle := GetStdHandle(-11)
+        WriteFile(handle, &chr, 1, null, null)
+    } else {
+        write(1, &chr, 1)
+    }
+}
+
+prints: fn (text: c8[]) {
+
+}
+
+fn prints(text: c8[]) {
+
+}
+
+GetStdHandle :: @extern("hello") @convention(msx64) fn (text: c8[])
+
+prints :: @public @convention(msx64) fn (text: c8[]) {
+    if basin.target_os == .WINDOWS {
+        handle := GetStdHandle(-11)
+        WriteFile(handle, text.ptr, text.len, null, null)
+    } else {
+        write(1, text.ptr, text.len)
+    }
+}
+printi
+printf
+
+VALUE :: { x: s32  increment(&x) }
+
+hello :: [ 5, 7 ] : struct { x, y: s32 }
+
+
+VALUE
+
+var := hello
+
+var: struct { x, y: i32} = [ 5, 9 ]
+
+fun: fn () = [ null ] : fn ()
+
+fun: fn () = { do_stuff(); null } : fn ()
+
+fun: fn () = ( do_stuff(); null ) : fn ()
+
+
+VALUE
+

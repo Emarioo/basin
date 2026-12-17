@@ -480,17 +480,25 @@ The language defines the following types.
 
 ## Primitive types
 ```rust
-// integers
-u8, u16, u32, u64 // 1, 2, 4, 8 bytes
-s8, s16, s32, s64 // 1, 2, 4, 8 bytes
+// Integers
+u8, u16, u32, u64, u128 // 1, 2, 4, 8, 16 bytes
+s8, s16, s32, s64, s128 // 1, 2, 4, 8, 16 bytes
+
+u1, u5, u24 // specific bit widths, bit fields
+
+@access(u32) u20
 
 // floating point (IEEE)
-f32, f64 // 4, 8 bytes
+f16, f32, f64 // 2, 4, 8 bytes
+
+// Characters
+c8, c16, c32 // 1, 2, 4 bytes
 
 // other
 bool // 1 byte
-char // 1 byte
-rune // 4 bytes
+
+// types with platform dependent size
+uword, sword     // 8 bytes on 64-bit Architecture
 
 // pointers
 void*
@@ -511,8 +519,6 @@ char[]
 // range (start + end, both are uword)
 range
 
-// types with platform dependent size
-uword, sword     // 8 bytes on 64-bit Architecture
 ```
 
 ## Enum types

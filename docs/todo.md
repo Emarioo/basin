@@ -1,6 +1,7 @@
 
 
 - [ ] Debug info.
+- [ ] RISC-V code generation. Change code generation backend to be simpler. Pretty much one IR instruction for multiple machine instructions. Some register allocation.
 - [X] ARM code generation. basic.
 - [X] ELF
 
