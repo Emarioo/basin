@@ -102,6 +102,8 @@ typedef struct {
     #endif
 } SourceLocation;
 
+#define NULL_SOURCE_LOCATION ((SourceLocation){})
+
 DEF_BUCKET_ARRAY(Import)
 DEF_ARRAY(ImportP)
 

@@ -18,43 +18,39 @@ https://stackoverflow.com/questions/64838776/understanding-arm-relocation-exampl
 @TODO: Can we use THUMB instructions?
 */
 
-static void reserve_bytes(ARMBuilder* builder) {
-    if (builder->function->code_len + 256 >= builder->function->code_max) {
-        int new_max = builder->function->code_max * 2 + 256;
-        builder->function->code = mem__allocate(new_max, builder->function->code);
-        builder->function->code_max = new_max;
-    }
+static void reserve_bytes(MachineBuilder* builder) {
+    builder_reserve_bytes(builder, 256);
 }
 #define EMIT_PRELUDE() reserve_bytes(builder);
 
-void arm_emit1(ARMBuilder* builder, u8 value) {
+void arm_emit1(MachineBuilder* builder, u8 value) {
     EMIT_PRELUDE()
     builder->function->code[builder->function->code_len++] = value;
 }
-void arm_emit2(ARMBuilder* builder, u16 value) {
+void arm_emit2(MachineBuilder* builder, u16 value) {
     EMIT_PRELUDE()
     *(u16*)&builder->function->code[builder->function->code_len] = value;
     builder->function->code_len += 2;
 }
-void arm_emit4(ARMBuilder* builder, u32 value) {
+void arm_emit4(MachineBuilder* builder, u32 value) {
     EMIT_PRELUDE()
     *(u32*)&builder->function->code[builder->function->code_len] = value;
     builder->function->code_len += 4;
 }
-void arm_emit8(ARMBuilder* builder, u64 value) {
+void arm_emit8(MachineBuilder* builder, u64 value) {
     EMIT_PRELUDE()
     *(u64*)&builder->function->code[builder->function->code_len] = value;
     builder->function->code_len += 8;
 }
 
 
-void arm_set_imm24(ARMBuilder* builder, int index, int imm) {
+void arm_set_imm24(MachineBuilder* builder, int index, int imm) {
     // @TODO: Make sure immediate fits within 24 bits
     builder->function->code[index+0] = imm & 0xFF;
     builder->function->code[index+1] = (imm>>8) & 0xFF;
     builder->function->code[index+2] = (imm>>16) & 0xFF;
 }
-void arm_set_imm12(ARMBuilder* builder, int index, int imm) {
+void arm_set_imm12(MachineBuilder* builder, int index, int imm) {
     // @TODO: Make sure immediate fits within 12 bits
     builder->function->code[index+0] = imm & 0xFF;
     builder->function->code[index+1] = ((imm>>8) & 0xF) | (builder->function->code[index+1] & 0xF0);
@@ -118,7 +114,7 @@ void arm_set_imm12(ARMBuilder* builder, int index, int imm) {
 //     info.bc_reg = BC_REG_INVALID;
 // }
 
-void arm_emit_add(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_add(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/ADD--register--ARM-?lang=en
     ARM_CLAMP_dnm()
     int S = 0;
@@ -131,7 +127,7 @@ void arm_emit_add(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_add_imm(ARMBuilder* builder, int rd, int rn, int imm, int cond) {
+void arm_emit_add_imm(MachineBuilder* builder, int rd, int rn, int imm, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/ADD--immediate--ARM-?lang=en
     // imm == 0 could be a bug so we ASSERT
     ASSERT(imm > 0 && imm <= 0xFFF);
@@ -143,7 +139,7 @@ void arm_emit_add_imm(ARMBuilder* builder, int rd, int rn, int imm, int cond) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_sub(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_sub(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/SUB--register-?lang=en
     ARM_CLAMP_dnm()
     int S = 0;
@@ -156,7 +152,7 @@ void arm_emit_sub(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_sub_imm(ARMBuilder* builder, int rd, int rn, int imm) {
+void arm_emit_sub_imm(MachineBuilder* builder, int rd, int rn, int imm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/SUB--immediate--ARM-?lang=en
     // imm == 0 could be a bug so we ASSERT
     ASSERT(imm > 0 && imm <= 0xFFF);
@@ -170,7 +166,7 @@ void arm_emit_sub_imm(ARMBuilder* builder, int rd, int rn, int imm) {
     arm_emit4(builder, (u32)inst);
 }
 
-void arm_emit_mul(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_mul(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MUL?lang=en
     ARM_CLAMP_dnm()
     // int inst = BITS(0b111110110000, 12, 20) | BITS(Rn, 4, 16)
@@ -182,7 +178,7 @@ void arm_emit_mul(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-// void arm_emit_smull(ARMBuilder* builder, int rdlo, int rdhi, int rn, int rm) {
+// void arm_emit_smull(MachineBuilder* builder, int rdlo, int rdhi, int rn, int rm) {
 //     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/SMULL?lang=en
 //     ARM_CLAMP_nm()
 //     ASSERT(rdlo > 0 && rdlo < ARM_REG_MAX);
@@ -194,7 +190,7 @@ void arm_emit_mul(ARMBuilder* builder, int rd, int rn, int rm) {
     
 //     arm_emit4(builder, (u32)inst);
 // }
-// void arm_emit_umull(ARMBuilder* builder, int rdlo, int rdhi, int rn, int rm) {
+// void arm_emit_umull(MachineBuilder* builder, int rdlo, int rdhi, int rn, int rm) {
 //     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/UMULL
 //     ARM_CLAMP_nm()
 //     ASSERT(rdlo > 0 && rdlo < ARM_REG_MAX);
@@ -206,7 +202,7 @@ void arm_emit_mul(ARMBuilder* builder, int rd, int rn, int rm) {
     
 //     arm_emit4(builder, (u32)inst);
 // }
-void arm_emit_sdiv(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_sdiv(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/SDIV
     ARM_CLAMP_dnm()
     // int inst = BITS(0b111110111001, 12, 20) | BITS(Rn, 4, 16)
@@ -217,7 +213,7 @@ void arm_emit_sdiv(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_udiv(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_udiv(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/UDIV
     ARM_CLAMP_dnm()
     // int inst = BITS(0b111110111011, 12, 20) | BITS(Rn, 4, 16)
@@ -228,7 +224,7 @@ void arm_emit_udiv(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_and(ARMBuilder* builder, int rd, int rn, int rm, int cond) {
+void arm_emit_and(MachineBuilder* builder, int rd, int rn, int rm, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/AND--register-
     ARM_CLAMP_dnm()
     int S = 0;
@@ -239,7 +235,7 @@ void arm_emit_and(ARMBuilder* builder, int rd, int rn, int rm, int cond) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_and_imm(ARMBuilder* builder, int rd, int rn, int imm, int cond) {
+void arm_emit_and_imm(MachineBuilder* builder, int rd, int rn, int imm, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/AND--register-
     ARM_CLAMP_dn()
     // @TODO: Check range of 12-bit immediate
@@ -250,7 +246,7 @@ void arm_emit_and_imm(ARMBuilder* builder, int rd, int rn, int imm, int cond) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_orr(ARMBuilder* builder, int rd, int rn, int rm, bool set_flags) {
+void arm_emit_orr(MachineBuilder* builder, int rd, int rn, int rm, bool set_flags) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/ORR--register-
     ARM_CLAMP_dnm()
     int cond = ARM_COND_AL;
@@ -262,7 +258,7 @@ void arm_emit_orr(ARMBuilder* builder, int rd, int rn, int rm, bool set_flags) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_eor(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_eor(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/EOR--register-
     ARM_CLAMP_dnm()
     int cond = ARM_COND_AL;
@@ -274,7 +270,7 @@ void arm_emit_eor(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_lsl(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_lsl(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LSL--register-
     ARM_CLAMP_dnm()
     int cond = ARM_COND_AL;
@@ -286,7 +282,7 @@ void arm_emit_lsl(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_lsr(ARMBuilder* builder, int rd, int rn, int rm) {
+void arm_emit_lsr(MachineBuilder* builder, int rd, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LSR--register-
     ARM_CLAMP_dnm()
     int cond = ARM_COND_AL;
@@ -298,7 +294,7 @@ void arm_emit_lsr(ARMBuilder* builder, int rd, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_mvn(ARMBuilder* builder, int rd, int rm) {
+void arm_emit_mvn(MachineBuilder* builder, int rd, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MVN--register-
     ARM_CLAMP_dm()
     int cond = ARM_COND_AL;
@@ -310,7 +306,7 @@ void arm_emit_mvn(ARMBuilder* builder, int rd, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_cmp(ARMBuilder* builder, int rn, int rm) {
+void arm_emit_cmp(MachineBuilder* builder, int rn, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/CMP--register-
     ARM_CLAMP_nm()
     int cond = ARM_COND_AL;
@@ -321,7 +317,7 @@ void arm_emit_cmp(ARMBuilder* builder, int rn, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_cmp_imm(ARMBuilder* builder, int rn, int imm) {
+void arm_emit_cmp_imm(MachineBuilder* builder, int rn, int imm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/CMP--immediate-
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
     // @TODO: Fix 12-bit immediate range check
@@ -334,7 +330,7 @@ void arm_emit_cmp_imm(ARMBuilder* builder, int rn, int imm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_mov(ARMBuilder* builder, int rd, int rm) {
+void arm_emit_mov(MachineBuilder* builder, int rd, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MOV--register--ARM-?lang=en
     ARM_CLAMP_dm()
     int S = 0;
@@ -344,7 +340,7 @@ void arm_emit_mov(ARMBuilder* builder, int rd, int rm) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_movw(ARMBuilder* builder, int rd, u16 imm16, int cond) {
+void arm_emit_movw(MachineBuilder* builder, int rd, u16 imm16, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MOV--immediate-
     ARM_CLAMP_d()
     int imm4 = imm16 >> 12;
@@ -354,7 +350,7 @@ void arm_emit_movw(ARMBuilder* builder, int rd, u16 imm16, int cond) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_mov_imm(ARMBuilder* builder, int rd, u16 imm, int cond) {
+void arm_emit_mov_imm(MachineBuilder* builder, int rd, u16 imm, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MOVT
     ARM_CLAMP_d()
     int S = 0;
@@ -364,7 +360,7 @@ void arm_emit_mov_imm(ARMBuilder* builder, int rd, u16 imm, int cond) {
 
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_movt(ARMBuilder* builder, int rd, u16 imm16) {
+void arm_emit_movt(MachineBuilder* builder, int rd, u16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/MOVT
     ARM_CLAMP_d()
     int cond = ARM_COND_AL;
@@ -375,7 +371,7 @@ void arm_emit_movt(ARMBuilder* builder, int rd, u16 imm16) {
     
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_push(ARMBuilder* builder, int r) {
+void arm_emit_push(MachineBuilder* builder, int r) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/PUSH?lang=en
     ASSERT(r > 0 && r < ARM_REG_MAX);
     u8 reg = r-1;
@@ -389,7 +385,7 @@ void arm_emit_push(ARMBuilder* builder, int r) {
     //     push_offsets.last() += REGISTER_SIZE;
     // ret_offset += REGISTER_SIZE;
 }
-void arm_emit_pop(ARMBuilder* builder, int r) {
+void arm_emit_pop(MachineBuilder* builder, int r) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/POP--ARM-?lang=en
     ASSERT(r > 0 && r < ARM_REG_MAX);
     u8 reg = r-1;
@@ -403,7 +399,7 @@ void arm_emit_pop(ARMBuilder* builder, int r) {
     //     push_offsets.last() -= REGISTER_SIZE;
     // ret_offset -= REGISTER_SIZE;
 }
-void arm_emit_push_reglist(ARMBuilder* builder, const int* regs, int count) {
+void arm_emit_push_reglist(MachineBuilder* builder, const int* regs, int count) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/PUSH?lang=en
     ASSERT(count > 0);
     int cond = ARM_COND_AL;
@@ -422,7 +418,7 @@ void arm_emit_push_reglist(ARMBuilder* builder, const int* regs, int count) {
     //     push_offsets.last() += REGISTER_SIZE * count;
     // ret_offset += REGISTER_SIZE * count;
 }
-void arm_emit_pop_reglist(ARMBuilder* builder, const int* regs, int count) {
+void arm_emit_pop_reglist(MachineBuilder* builder, const int* regs, int count) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/POP--ARM-?lang=en
     ASSERT(count > 0);
     int cond = ARM_COND_AL;
@@ -443,16 +439,16 @@ void arm_emit_pop_reglist(ARMBuilder* builder, const int* regs, int count) {
 }
 
 
-void arm_emit_push_fp_lr(ARMBuilder* builder) {
+void arm_emit_push_fp_lr(MachineBuilder* builder) {
     int regs[] = { ARM_REG_FP, ARM_REG_LR };
     arm_emit_push_reglist(builder, regs,2);
 }
-void arm_emit_pop_fp_lr(ARMBuilder* builder) {
+void arm_emit_pop_fp_lr(MachineBuilder* builder) {
     int regs[] = { ARM_REG_FP, ARM_REG_LR };
     arm_emit_pop_reglist(builder, regs,2);
 }
 
-void arm_emit_ldr(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_ldr(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -475,12 +471,12 @@ void arm_emit_ldr(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     arm_emit4(builder, (u32)inst);
 }
 
-void arm_emit_ldr_pc(ARMBuilder* builder, int rt, u32* fixup_address) {
+void arm_emit_ldr_pc(MachineBuilder* builder, int rt, u32* fixup_address) {
     *fixup_address = builder->function->code_len;
     arm_emit_ldr(builder, rt, ARM_REG_PC, 0);
 }
 
-void arm_emit_ldrb(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_ldrb(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -502,7 +498,7 @@ void arm_emit_ldrb(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     // NOTE: Differs from str at bit 20, bit is 0 in str and 1 in ldr
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_ldrh(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_ldrh(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -525,7 +521,7 @@ void arm_emit_ldrh(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     // NOTE: Differs from str at bit 20, bit is 0 in str and 1 in ldr
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_str(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_str(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -547,7 +543,7 @@ void arm_emit_str(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     // NOTE: Differs from ldr at bit 20, bit is 0 in str and 1 in ldr
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_strh(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_strh(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -571,7 +567,7 @@ void arm_emit_strh(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     arm_emit4(builder, (u32)inst);
 }
 
-void arm_emit_strb(ARMBuilder* builder, int rt, int rn, i16 imm16) {
+void arm_emit_strb(MachineBuilder* builder, int rt, int rn, i16 imm16) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/LDR--immediate--ARM-?lang=en
     ASSERT(rt > 0 && rt < ARM_REG_MAX);
     ASSERT(rn > 0 && rn < ARM_REG_MAX);
@@ -593,7 +589,7 @@ void arm_emit_strb(ARMBuilder* builder, int rt, int rn, i16 imm16) {
     // NOTE: Differs from str at bit 20, bit is 0 in str and 1 in ldr
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_b(ARMBuilder* builder, int imm, int cond) {
+void arm_emit_b(MachineBuilder* builder, int imm, int cond) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/B
     // TODO: double check these bit checks with maximum,minimum allowed immediates.
     ASSERT(((imm & 0x80000000) && (imm & 0x7F000000) == 0x7F000000) || (imm & 0xFF000000) == 0);
@@ -602,7 +598,7 @@ void arm_emit_b(ARMBuilder* builder, int imm, int cond) {
     int inst = BITS(cond, 4, 28) | BITS(0b1010, 4, 24) | BITS(imm24, 24, 0);
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_bl(ARMBuilder* builder, int imm) {
+void arm_emit_bl(MachineBuilder* builder, int imm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/B
     // TODO: double check these bit checks with maximum,minimum allowed immediates.
     ASSERT(((imm & 0x80000000) && (imm & 0x7F000000) == 0x7F000000) || (imm & 0xFF000000) == 0);
@@ -611,14 +607,14 @@ void arm_emit_bl(ARMBuilder* builder, int imm) {
     int inst = BITS(cond, 4, 28) | BITS(0b1011, 4, 24) | BITS(imm24, 24, 0);
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_bl_rel(ARMBuilder* builder, u32* fixup_address) {
+void arm_emit_bl_rel(MachineBuilder* builder, u32* fixup_address) {
     // @TODO We want to put -2 for Linux ABI.
     //   For REL_ARM_ABS32 we want zero here (eabi freestanding).
     arm_emit_bl(builder, -2);
     // arm_emit_bl(builder, -8);
     *fixup_address = builder->function->code_len - 4;
 }
-void arm_emit_blx(ARMBuilder* builder, int rm) {
+void arm_emit_blx(MachineBuilder* builder, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/BLX--register-
     ASSERT(rm > 0 && rm < ARM_REG_MAX);
     u8 Rm = rm-1;
@@ -627,7 +623,7 @@ void arm_emit_blx(ARMBuilder* builder, int rm) {
         | BITS(0xFFF, 12, 8) | BITS(0b0011,4,4) | BITS(Rm,4,0);
     arm_emit4(builder, (u32)inst);
 }
-void arm_emit_bx(ARMBuilder* builder, int rm) {
+void arm_emit_bx(MachineBuilder* builder, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/BX?lang=en
     ASSERT(rm > 0 && rm < ARM_REG_MAX);
     u8 Rm = rm-1;

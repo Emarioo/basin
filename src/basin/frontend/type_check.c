@@ -5,9 +5,6 @@
 #include "basin/frontend/parser.h"
 #include "basin/util/bitset.h"
 
-#include <setjmp.h>
-#include <stdarg.h>
-
 
 
 #ifdef TRACY_ENABLE
@@ -143,7 +140,7 @@ Result type_check(Compilation* compilation, AST* ast) {
 
         char buffer[1024];
         int len = 0;
-        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[0;30m%s:%d\033[0m\n", context.c_location.path, context.c_location.line);
+        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[37m%s:%d\033[0m\n", context.c_location.path, context.c_location.line);
         len += snprintf(buffer + len, sizeof(buffer) - len, "\033[31m%s:%d:%d:\033[0m %s\n%s", ast->import->path.ptr, line, column, context.error_message, code.ptr);
         result.kind = FAILURE;
         result.message = string_clone_cptr(buffer);

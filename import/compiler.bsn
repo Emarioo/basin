@@ -43,12 +43,11 @@ library "basin" as basinlib
 //     */
 // }
 
-fn arch() -> BasinTargetArch {
+fn arch() -> BasinTargetArch
     return # {
         ws := current_workspace()
         yield ws.options.target_arch
     }
-}
 
 fn arch_string() -> string {
     return # {

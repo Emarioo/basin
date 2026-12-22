@@ -8,13 +8,10 @@
 
 #include "platform/platform.h"
 
-#include <setjmp.h>
-#include <stdarg.h>
-
 
 #ifdef TRACY_ENABLE
-    #define PROFILE_START() TracyCZone(zone, 1); push_profile_zone(context, zone)
-    #define PROFILE_END() TracyCZoneEnd(zone); pop_profile_zone(context)
+    #define PROFILE_START() TracyCZone(zone, 1); push_profile_zone_gen(context, zone)
+    #define PROFILE_END() TracyCZoneEnd(zone); pop_profile_zone_gen(context)
 #else
     #define PROFILE_START()
     #define PROFILE_END()
@@ -32,7 +29,6 @@ typedef struct {
 
     bool registers[256];
 
-    
     jmp_buf jump_state;
     SourceLocation bad_location;
     CLocation c_location;
@@ -53,14 +49,14 @@ typedef struct IRValue {
 } IRValue;
 
 
-static inline void cleanup_profile_zones(GenIRContext* ctx) {
+static inline void cleanup_profile_zones_gen(GenIRContext* ctx) {
     while (ctx->zones_len) {
         ctx->zones_len--;
         TracyCZoneEnd(ctx->zones[ctx->zones_len]);
     }
 }
 
-static inline void push_profile_zone(GenIRContext* ctx, TracyCZoneCtx zone) {
+static inline void push_profile_zone_gen(GenIRContext* ctx, TracyCZoneCtx zone) {
     if (ctx->zones_len + 1 >= ctx->zones_cap) {
         int new_cap = ctx->zones_cap * 2 + 100;
         void* new_zones = mem__allocate(new_cap, ctx->zones);
@@ -70,7 +66,7 @@ static inline void push_profile_zone(GenIRContext* ctx, TracyCZoneCtx zone) {
     ctx->zones[ctx->zones_len] = zone;
     ctx->zones_len++;
 }
-static inline void pop_profile_zone(GenIRContext* ctx) {
+static inline void pop_profile_zone_gen(GenIRContext* ctx) {
     ASSERT(ctx->zones_len > 0);
     ctx->zones_len--;
 }
@@ -155,7 +151,7 @@ Result generate_ir(Compilation* compilation, AST* ast, IRProgram* program) {
 
         char buffer[1024];
         int len = 0;
-        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[0;30m%s:%d\033[0m\n", context.c_location.path, context.c_location.line);
+        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[37m%s:%d\033[0m\n", context.c_location.path, context.c_location.line);
         len += snprintf(buffer + len, sizeof(buffer) - len, "\033[31m%s:%d:%d:\033[0m %s\n%s", ast->import->path.ptr, line, column, context.error_message, code.ptr);
         result.kind = FAILURE;
         result.message = string_clone_cptr(buffer);

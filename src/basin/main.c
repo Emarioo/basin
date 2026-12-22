@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-help") || !strcmp(argv[i], "-h")) {
             print_help();
             return 0;
-        } else if (!strcmp(argv[i], "--version") || !strcmp(argv[i], "-version")) {
+        } else if (!strcmp(argv[i], "--version") || !strcmp(argv[i], "-v")) {
             print_version();
             return 0;
         }

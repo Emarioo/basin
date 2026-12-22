@@ -14,11 +14,17 @@ typedef struct cstring {
     // YOU CANNOT REARRANGE THESE FIELDS.
     // CODE DEPENDS ON IT BEING THIS BECAUSE OF INITIALIZER
     const char* ptr;
-    u64 len;
+    u32 len;
 } cstring;
 
-static inline cstring cstr(string s) { cstring c = { s.ptr, s.len }; return c; };
-static inline cstring cstr_cptr(const char* s) { cstring c = { s, strlen(s) }; return c; };
+static inline cstring cstr(string s) {
+    return (cstring) { s.ptr, s.len };
+}
+static inline cstring cstr_cptr(const char* s) {
+    if (s == NULL)
+        return (cstring){};
+    return (cstring) { s, strlen(s) };
+}
 
 // text null terminated
 int string_find(const char* text, int pos, const char* pattern);
@@ -26,6 +32,7 @@ int string_rfind(const char* text, int pos, const char* pattern);
 
 bool string_equal_cstr(cstring str, char* ptr);
 bool string_equal(cstring a, cstring b);
+bool string_endswith(cstring text, cstring pattern);
 
 string string_create(int cap);
 string string_clone_cstr(cstring text);
@@ -60,6 +67,9 @@ bool string_equal_cstr(cstring str, char* ptr) {
 
 bool string_equal(cstring a, cstring b) {
     return a.len == b.len && !memcmp(a.ptr, b.ptr, a.len);
+}
+bool string_endswith(cstring text, cstring pattern) {
+    return text.len >= pattern.len && !memcmp(text.ptr + text.len - pattern.len, pattern.ptr, pattern.len);
 }
 
 int string_find(const char* text, int pos, const char* pattern) {

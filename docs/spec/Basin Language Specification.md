@@ -505,11 +505,11 @@ void*
 i32*
 char*
 
-// function pointers
+// Function pointers
 fn()
 fn(i32)->i32
 
-// arrays with fixed size
+// Fixed sized-arrays
 i32[8]
 char[255]
 

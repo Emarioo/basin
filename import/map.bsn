@@ -1,0 +1,32 @@
+/*
+
+    HashMap implementation.
+
+    map is not builtin to the language because it allocates memory.
+    Types, objects that allocate memory are implemented using Basin code.
+
+*/
+
+import "basin"
+import "string"
+import "barray"
+
+HashMap :: struct (T: Type) {
+    slots: Array(T)
+    items: BucketArray(T)
+}
+
+// Returns slot
+hash_key :: fn (map: HashMap*, key: String) -> u32 {
+    acc: u32
+    for c in key {
+        acc = ((acc << 2) ^ c:u32)
+    }
+    return acc % map.slots.len
+}
+
+hash_key :: fn (key: i32) -> u32 {
+    acc: u32
+    acc = key * 0x77c12315
+    return key % map.slots.len
+}

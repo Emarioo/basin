@@ -1,0 +1,87 @@
+
+
+
+//######################
+//       Memory
+//######################
+
+import "./mem.bsn"
+
+MEMFlags :: enum {
+    READ  = 0x1
+    WRITE = 0x2
+    EXEC  = 0x4
+}
+
+MEMError :: enum {
+    SUCCESS
+    ACCESS_DENIED
+}
+
+fn mem__allocate(size: uint, ptr: void*) -> void*, MEMError
+
+fn mem__map(address: void*, size: uint, flags: MEMFlags) -> void*, MEMError
+
+fn mem__unmap(address: void*, size: uint) -> MEMError
+
+fn mem__mapflag(address: void*, size: uint, flags: MEMFlags) -> MEMError
+
+
+//######################
+//     File System
+//######################
+
+// import implementation
+import "./fs.bsn"
+
+FSHandle :: enum : uint { INVALID }
+
+FSFlags :: enum {
+    READ   = 0x1
+    WRITE  = 0x2
+    CREATE = 0x4
+    TRUNC  = 0x8
+}
+
+FSError :: enum {
+    SUCCESS
+    FILE_NOT_FOUND
+    ACCESS_DENIED
+    INVALID_HANDLE
+}
+
+FSInfo :: struct {
+    file_size: uint
+    is_directory: bool
+}
+
+// Errors: FILE_NOT_FOUND, ACCESS_DENIED
+fn fs__open(path: char[], flags: FSFlags, out_fileSize: uint* = null) -> FSHandle, FSError
+
+// Errors: INVALID_HANDLE
+fn fs__close(handle: FSHandle) -> FSError
+
+// Errors: INVALID_HANDLE, ACCESS_DENIED
+fn fs__read(handle: FSHandle, buffer: void*, size: uint) -> uint, FSError
+
+// Errors: INVALID_HANDLE, ACCESS_DENIED
+fn fs__write(handle: FSHandle, buffer: void*, size: uint) -> uint, FSError
+
+// Errors: INVALID_HANDLE
+fn fs__info(handle: FSHandle) -> FSInfo, FSError
+
+// Errors: INVALID_HANDLE
+fn fs__abspath(path: char[], buffer: char[]*)
+
+// Errors: INVALID_HANDLE
+fn fs__cwd(buffer: char[]*)
+
+// Errors: INVALID_HANDLE
+fn fs__exepath(buffer: char[]*);
+
+// It may exist but we may not have access.
+// What then? fs__access?
+fn fs__exists(path: char*) -> bool
+
+// Errors: ACCESS_DENIED
+fn fs__mkdir(path: char[]) -> FSError

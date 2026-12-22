@@ -11,6 +11,8 @@
 #include "basin/backend/codegen.h"
 #include "basin/backend/objfile.h"
 
+#include "basin/assembler/assembler.h"
+
 #include "basin/error.h"
 #include "basin/basin.h"
 
@@ -394,20 +396,20 @@ u32 driver_thread_run(DriverThread* thread_driver) {
         // Perform task
         switch(task->kind) {
             case TASK_PARSE: {
-                if (!task->lex_and_parse.import->text.ptr) {
+                if (!task->parse.import->text.ptr) {
                     BasinResult result = {};
-                    string text = util_read_whole_file(task->lex_and_parse.import->path.ptr);
+                    string text = util_read_whole_file(task->parse.import->path.ptr);
                     if(!text.ptr) {
-                        FORMAT_ERROR(result, BASIN_FILE_NOT_FOUND, "Cannot read '%s'\n", task->lex_and_parse.import->path.ptr);
+                        FORMAT_ERROR(result, BASIN_FILE_NOT_FOUND, "Cannot read '%s'\n", task->parse.import->path.ptr);
                         fprintf(stderr, "%s", result.error_message);
                         break;
                     }
-                    task->lex_and_parse.import->text = text;
-                    import_init_line_positions(task->lex_and_parse.import);
+                    task->parse.import->text = text;
+                    import_init_line_positions(task->parse.import);
                 }
 
                 AST* ast = NULL;
-                Result result = parse_import(task->compilation, task->lex_and_parse.import, &ast);
+                Result result = parse_import(task->compilation, task->parse.import, &ast);
                 if(result.kind != SUCCESS) {
                     // Print message. We are done with this series of tasks
                     fprintf(stderr, "%s", result.message.ptr);
@@ -415,7 +417,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                     break;
                 }
                 
-                task->lex_and_parse.import->ast = ast;
+                task->parse.import->ast = ast;
                 
 
                 if (DUMP_INTERNAL_DATA()) {
@@ -426,7 +428,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                 Task newTask = {};
                 newTask.kind = TASK_TYPE_CHECK;
                 newTask.compilation = task->compilation;
-                newTask.type_check.import = task->lex_and_parse.import;
+                newTask.type_check.import = task->parse.import;
                 
                 Task* pTask = driver_create_task(driver, &newTask);
                 for (int i = 0; i < array_size(&ast->tasks); i++) {
@@ -440,7 +442,7 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                         while (next) {
                             atomic_fetch_add(&next->current->remainingDependencies, 1);
                             
-                            printf("DEP %s -> %s\n", next->current->lex_and_parse.import->path.ptr, dep->lex_and_parse.import->path.ptr);
+                            // printf("DEP %s -> %s\n", next->current->parse.import->path.ptr, dep->parse.import->path.ptr);
 
                             TaskItem* item = mem__alloc(sizeof(TaskItem));
                             *item = (TaskItem){};
@@ -563,6 +565,72 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                     driver->failed = true;
                 }
             } break;
+
+            case TASK_PARSE_ASM: {
+                if (!task->parse_asm.import->text.ptr) {
+                    BasinResult result = {};
+                    string text = util_read_whole_file(task->parse_asm.import->path.ptr);
+                    if(!text.ptr) {
+                        FORMAT_ERROR(result, BASIN_FILE_NOT_FOUND, "Cannot read '%s'\n", task->parse_asm.import->path.ptr);
+                        fprintf(stderr, "%s", result.error_message);
+                        break;
+                    }
+                    task->parse_asm.import->text = text;
+                    import_init_line_positions(task->parse_asm.import);
+                }
+
+                Result result = parse_assembly_import(task->compilation, task->parse_asm.import);
+                if(result.kind != SUCCESS) {
+                    // Print message. We are done with this series of tasks
+                    fprintf(stderr, "%s", result.message.ptr);
+                    driver->failed = true;
+                    break;
+                }
+                
+                // task->parse_asm.import->ast = ast;
+                
+
+                // if (DUMP_INTERNAL_DATA()) {
+                //     print_ast(ast);
+                // }
+                // fprintf(stderr, "Parse success\n");
+
+                // Task newTask = {};
+                // newTask.kind = TASK_TYPE_CHECK;
+                // newTask.compilation = task->compilation;
+                // newTask.type_check.import = task->parse.import;
+                
+                // Task* pTask = driver_create_task(driver, &newTask);
+                // for (int i = 0; i < array_size(&ast->tasks); i++) {
+                //     Task* dep = array_get(&ast->tasks, i);
+                //     driver_add_task_dependency(driver, pTask, dep);
+
+                //     {
+                //         thread__lock_mutex(&driver->tasks_mutex);
+
+                //         TaskItem* next = task->tasksBlockedByMe;
+                //         while (next) {
+                //             atomic_fetch_add(&next->current->remainingDependencies, 1);
+                            
+                //             // printf("DEP %s -> %s\n", next->current->parse.import->path.ptr, dep->parse.import->path.ptr);
+
+                //             TaskItem* item = mem__alloc(sizeof(TaskItem));
+                //             *item = (TaskItem){};
+
+                //             item->current = next->current;
+                //             item->next = dep->tasksBlockedByMe;
+                //             dep->tasksBlockedByMe = item;
+
+                //             next = next->next;
+                //         }
+
+                //         thread__unlock_mutex(&driver->tasks_mutex);
+                //     }
+                // }
+
+                // driver_mark_task_ready(driver, pTask, false);
+            } break;
+
             default: {
                 debug("Unhandled task %d\n", task->kind);
                 ASSERT(false);

@@ -1,0 +1,53 @@
+
+/*
+    Memory functions and allocators
+*/
+
+#import "platform"
+
+//########################
+//    MEMORY ALLOCATORS
+//########################
+
+AllocateFN :: fn (size: uint, ptr: void*) -> void*
+
+heap_allocImpl: () {
+    
+}
+
+Impl :: FunctionDef {
+
+}
+
+Allocator :: struct {
+    allocate: AllocateFN
+}
+
+heap_allocate :: AllocateFN {
+
+    size
+    ptr
+}
+
+//########################
+//    MEMORY FUNCTIONS
+//########################
+
+mem_copy :: fn (dst: void*, src: void*, size: uint) {
+    // @TODO SIMD
+
+    for i in 0..size {
+        (dst:u8*) [i] = (src:u8*) [i]
+    }
+}
+
+
+mem_equal :: fn (dst: void*, src: void*, size: uint) {
+    // @TODO SIMD
+
+    for i in 0..size {
+        if (dst:u8*) [i] != (src:u8*) [i]
+            return false
+    }
+    return true
+}

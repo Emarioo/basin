@@ -29,11 +29,15 @@ typedef struct AST AST;
 
 typedef enum {
     TASK_INVALID,
+    
     TASK_PARSE,
     TASK_TYPE_CHECK,
     TASK_GEN_IR,
     TASK_GEN_MACHINE,
     TASK_GEN_OBJECT,
+    
+    TASK_PARSE_ASM,
+
     TASK_COUNT,
 } TaskKind;
 extern const char* task_kind_names[TASK_COUNT];
@@ -56,7 +60,7 @@ struct Task {
     union {
         struct {
             Import* import;
-        } lex_and_parse;
+        } parse;
         struct {
             Import* import;
         } type_check;
@@ -70,6 +74,10 @@ struct Task {
         struct {
             Import* import;
         } gen_object;
+
+        struct {
+            Import* import;
+        } parse_asm;
     };
 };
 

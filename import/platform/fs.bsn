@@ -1,12 +1,7 @@
 
-enum FileHandle : uword { INVALID }
+import "./platform.bsn"
 
-enum FileFlags {
-    READ   = 0x1,
-    WRITE  = 0x2,
-    CREATE = 0x4,
-    TRUNC  = 0x8,
-}
+
 
 import "compiler" as compiler
 import "windows/windows.bsn" as windows
@@ -16,24 +11,26 @@ import "linux/linux.bsn" as linux
 @private fn TO_OS(h: FileHandle) -> uword { return h:uword - 1 }
 @private fn FROM_OS(h: uword) -> FileHandle { return (h+1):FileHandle }
 
-fn file_open(path: string, flags: FileFlags, out_fileSize: uword* = null) -> FileHandle {
-    fh: FileHandle
+
+
+fn fs__open(path: char[], flags: FSFlags, out_fileSize: uint* = null) -> FSHandle, FSError {
 
     switch compiler.os() {
-        case BASIN_TARGET_OS_windows
+        case .WINDOWS
+
             access: i32 = windows.GENERIC_READ|windows.GENERIC_WRITE
             sharing: i32 = windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE
             
             if 0 == flags & .WRITE
-                access = GENERIC_READ
+                access = windows.GENERIC_READ
             
-            creation: i32 = OPEN_EXISTING;
+            creation: i32 = windows.OPEN_EXISTING;
             if flags & .CREATE
-                creation = OPEN_ALWAYS
+                creation = windows.OPEN_ALWAYS
             if flags & .TRUNC
-                creation = CREATE_ALWAYS;
+                creation = windows.CREATE_ALWAYS;
 
-            handle := windows.CreateFileA(path.ptr, access, sharing, null, creation, FILE_ATTRIBUTE_NORMAL, null)
+            handle := windows.CreateFileA(path.ptr, access, sharing, null, creation, windows.FILE_ATTRIBUTE_NORMAL, null)
 
             if handle == windows.INVALID_HANDLE_VALUE
                 return FileHandle.INVALID
@@ -50,7 +47,7 @@ fn file_open(path: string, flags: FileFlags, out_fileSize: uword* = null) -> Fil
                 // On failure out_fileSize is left untouched
             }
 
-            fh = FROM_OS(handle)
+            return FROM_OS(handle)
 
         case BASIN_TARGET_OS_linux
             open_flags, mode: i32
@@ -78,11 +75,13 @@ fn file_open(path: string, flags: FileFlags, out_fileSize: uword* = null) -> Fil
                 out_fileSize* = info.st_size
             }
 
-            fh = FROM_OS(fd)
+            return FROM_OS(fd)
     }
-    return fh
 }
-fn file_close(fh: FileHandle) {
+
+
+
+fn fs__close(handle: FSHandle) -> FSError {
 
     switch compiler.os() {
         case BASIN_TARGET_OS_windows
@@ -96,10 +95,10 @@ fn file_close(fh: FileHandle) {
             // @TODO Print error
     }
 }
-fn file_write(fh: FileHandle, buffer: u8[]) -> uword {
-    return file_write(fh, buffer.ptr, buffer.len)
-}
-fn file_write(fh: FileHandle, buffer: void*, size: uword) -> uword {
+
+
+
+fn fs__write(handle: FSHandle, buffer: void*, size: uint) -> uint, FSError {
     switch compiler.os() {
         case BASIN_TARGET_OS_windows
             assert(size <= 0xFFFF_FFFF) // ReadFile takes 32-bit int as parameter
@@ -121,11 +120,21 @@ fn file_write(fh: FileHandle, buffer: void*, size: uword) -> uword {
         default #crash("Unsupported target", compiler.os)
     }
 }
-fn file_read() -> FileHandle {
+
+
+
+fn fs__read(handle: FSHandle, buffer: void*, size: uint) -> uint, FSError {
     fh: FileHandle
 
 }
 
-fn directory_create() {
 
+
+fn fs__mkdir(path: char[]) -> FSError {
+    res := windows.CreateDirectory(path, NULL)
+    if !res {
+        return ACCESS_DENIED
+    }
+    return SUCCESS
 }
+

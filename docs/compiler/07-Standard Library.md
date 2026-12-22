@@ -94,3 +94,8 @@ Developer of play_sound must specify which functions in the module should be vis
 This is done with `@export`. However, now whenever you just import the module it will get exported symbols. This is not fine if multiple
 compiled libraries import it because there will be duplciate symbols.
 
+
+
+# Duplication function signature for declaration and definition
+
+This is often

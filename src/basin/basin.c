@@ -91,18 +91,37 @@ BasinResult basin_compile(const BasinCompileOptions* options) {
     else
         c_path = cstr_cptr("<unknown>");
 
-    Task task = {};
-    task.compilation = comp;
-    task.kind = TASK_PARSE;
-    task.lex_and_parse.import = driver_create_import_id(driver, c_path);
-    compilation_add_import(comp, task.lex_and_parse.import);
+    int input_file_len = strlen(options->input_file);
+    if (string_endswith(cstr_cptr(options->input_file), cstr_cptr(".s")) ||
+      string_endswith(cstr_cptr(options->input_file), cstr_cptr(".S"))) {
 
-    if (options->input_text) {
-        task.lex_and_parse.import->text = string_clone(options->input_text, options->input_text_len);
+        Task task = {};
+        task.compilation = comp;
+        task.kind = TASK_PARSE_ASM;
+        task.parse_asm.import = driver_create_import_id(driver, c_path);
+        compilation_add_import(comp, task.parse_asm.import);
+
+        // if (options->input_text) {
+        //     task.parse_asm.import->text = string_clone(options->input_text, options->input_text_len);
+        // }
+
+        Task* pTask = driver_create_task(driver, &task);
+        driver_mark_task_ready(driver, pTask, false);
+
+    } else {
+        Task task = {};
+        task.compilation = comp;
+        task.kind = TASK_PARSE;
+        task.parse.import = driver_create_import_id(driver, c_path);
+        compilation_add_import(comp, task.parse.import);
+
+        if (options->input_text) {
+            task.parse.import->text = string_clone(options->input_text, options->input_text_len);
+        }
+
+        Task* pTask = driver_create_task(driver, &task);
+        driver_mark_task_ready(driver, pTask, false);
     }
-
-    Task* pTask = driver_create_task(driver, &task);
-    driver_mark_task_ready(driver, pTask, false);
 
     // 0 means: Use all CPU threads
     driver_run(driver, 0);

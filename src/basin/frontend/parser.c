@@ -11,118 +11,33 @@
 #include "platform/platform.h"
 #include "basin/common.h"
 
-#include <setjmp.h>
-#include <stdarg.h>
-
-#define K_STRUCT   "struct"
-#define K_FN       "fn"
-#define K_ENUM     "enum"
-#define K_GLOBAL   "global"
-#define K_IMPORT   "import"
-#define K_LIBRARY  "library"
-#define K_AS       "as"
-#define K_FROM     "from"
-#define K_CONST    "const"
-#define K_VAR      "var"
-#define K_FOR      "for"
-#define K_WHILE    "while"
-#define K_IF       "if"
-#define K_ELSE     "else"
-#define K_SWITCH   "switch"
-#define K_CASE     "case"
-#define K_DEFAULT  "default"
-#define K_IN       "in"
-#define K_RETURN   "return"
-#define K_CONTINUE "continue"
-#define K_BREAK    "break"
-#define K_DEFER    "defer"
-
-#define EOF_RUNE 0
-typedef u32 Rune;
-
-
-#define match_rune(RUNE) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_rune(context, RUNE, false))
-#define match_word(WORD) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_word(context, WORD, false))
-#define match_string() (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_string(context, &context->temp_string, false), context->temp_string)
-#define match_int(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_int(context, PTR, false))
-#define match_float(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_float(context, PTR, false))
-#define match_id() (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_id(context, &context->temp_cstring, false), context->temp_cstring)
-#define try_match_rune(RUNE) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_rune(context, RUNE, true))
-#define try_match_id(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_id(context, PTR, true))
-#define try_match_int(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_int(context, PTR, true))
-#define try_match_float(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_float(context, PTR, true))
-#define try_match_string(PTR) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_string(context, PTR, true))
-#define try_match_word(WORD) (  context->c_location.path = __FILE__, context->c_location.line = __LINE__, _match_word(context, WORD, true))
-#define peek_rune(N) _peek_rune(context, N)
-#define advance() _advance(context)
-#define srcloc() _srcloc(context)
-#define skip_space() _skip_space(context)
-#define headpos() _headpos(context)
-#define restorepos(POS) context->head = POS;
-
-
-#ifdef TRACY_ENABLE
-    #define PROFILE_START() TracyCZone(zone, 1); push_profile_zone(context, zone)
-    #define PROFILE_END() TracyCZoneEnd(zone); pop_profile_zone(context)
-#else
-    #define PROFILE_START()
-    #define PROFILE_END()
-#endif
-
-typedef enum {
-    COMPTIME_NONE,
-    COMPTIME_NORMAL,
-    COMPTIME_EVAL,
-    COMPTIME_EMIT,
-} ComptimeKind;
 
 typedef struct {
     Compilation* compilation;
     Driver* driver;
     Import* import;
-    u32 head; // token head
+    // u32 head; // token head
     AST* ast;
     
     ASTExpression_Block* previous_block;
     ASTFunction*         current_function;
 
-    ComptimeKind comptime_kind;
-    
-    cstring temp_cstring;
-    string temp_string;
+    ParserUtilContext parserUtil;
 
-    SourceLocation bad_location;
-    jmp_buf jump_state;
-    CLocation c_location; // token causing bad syntax
-    char error_message[512];
+    // cstring temp_cstring;
+    // string temp_string;
 
-    // Zones for tracy are cleaned up when long jumping.
-    int zones_cap;
-    int zones_len;
-    TracyCZoneCtx* zones;
+    // SourceLocation bad_location;
+    // jmp_buf jump_state;
+    // CLocation c_location; // token causing bad syntax
+    // char error_message[512];
+
+    // // Zones for tracy are cleaned up when long jumping.
+    // int zones_cap;
+    // int zones_len;
+    // TracyCZoneCtx* zones;
 } ParserContext;
 
-static inline void cleanup_profile_zones(ParserContext* ctx) {
-    while (ctx->zones_len) {
-        ctx->zones_len--;
-        TracyCZoneEnd(ctx->zones[ctx->zones_len]);
-    }
-}
-
-static inline void push_profile_zone(ParserContext* ctx, TracyCZoneCtx zone) {
-    if (ctx->zones_len + 1 >= ctx->zones_cap) {
-        int new_cap = ctx->zones_cap * 2 + 100;
-        void* new_zones = mem__allocate(new_cap, ctx->zones);
-        ctx->zones = new_zones;
-        ctx->zones_cap = new_cap;
-    }
-    ctx->zones[ctx->zones_len] = zone;
-    ctx->zones_len++;
-}
-static inline void pop_profile_zone(ParserContext* ctx) {
-    ASSERT(ctx->zones_len > 0);
-    ctx->zones_len--;
-}
 
 #define CREATE_EXPR(V, T, KIND, LOC)      \
     T* V = HEAP_ALLOC_OBJECT(T);          \
@@ -157,38 +72,36 @@ ASTExpression_Enum* parse_enum(ParserContext* context, SourceLocation loc);
 ASTExpression_Struct* parse_struct(ParserContext* context, SourceLocation loc);
 
 
-void _parse_error(ParserContext* context, SourceLocation loc, char* fmt, ...);
-static SourceLocation _srcloc(ParserContext* context);
-static bool _skip_space(ParserContext* context);
-static int _peek_rune(ParserContext* context, int n);
-static u32 _headpos(ParserContext* context);
-static bool _match_rune(ParserContext* context, int rune, bool peek_operation);
-static bool _match_word(ParserContext* context, const char* word, bool peek_operation);
-static bool _match_string(ParserContext* context, string* outstring, bool peek_operation);
-static bool _match_int(ParserContext* context, i64* out_value, bool peek_operation);
-static bool _match_float(ParserContext* context, double* out_value, bool peek_operation);
-static bool _match_id(ParserContext* context, cstring* outstring, bool peek_operation);
-static void _advance(ParserContext* context);
+#define _set_macro_loc context->parserUtil.c_location.path = __FILE__, context->parserUtil.c_location.line = __LINE__
+#define match_rune(RUNE)      ( _set_macro_loc, _match_rune(&context->parserUtil, RUNE, false) )
+#define match_word(WORD)      ( _set_macro_loc, _match_word(&context->parserUtil, WORD, false) )
+#define match_string()        ( _set_macro_loc, _match_string(&context->parserUtil, &context->parserUtil.temp_string, false), context->parserUtil.temp_string )
+#define match_int(PTR)        ( _set_macro_loc, _match_int(&context->parserUtil, PTR, false) )
+#define match_float(PTR)      ( _set_macro_loc, _match_float(&context->parserUtil, PTR, false) )
+#define match_id()            ( _set_macro_loc, _match_id(&context->parserUtil, &context->parserUtil.temp_cstring, false), context->parserUtil.temp_cstring )
+#define try_match_rune(RUNE)  ( _set_macro_loc, _match_rune(&context->parserUtil, RUNE, true) )
+#define try_match_id(PTR)     ( _set_macro_loc, _match_id(&context->parserUtil, PTR, true) )
+#define try_match_int(PTR)    ( _set_macro_loc, _match_int(&context->parserUtil, PTR, true) )
+#define try_match_float(PTR)  ( _set_macro_loc, _match_float(&context->parserUtil, PTR, true) )
+#define try_match_string(PTR) ( _set_macro_loc, _match_string(&context->parserUtil, PTR, true) )
+#define try_match_word(WORD)  ( _set_macro_loc, _match_word(&context->parserUtil, WORD, true) )
+#define peek_rune(N)    _peek_rune(&context->parserUtil, N)
+#define advance()       _advance(&context->parserUtil)
+#define srcloc()        _srcloc(&context->parserUtil)
+#define skip_space()    _skip_space(&context->parserUtil)
+#define headpos()       _headpos(&context->parserUtil)
+#define restorepos(POS) context->parserUtil.head = POS;
 
+#define parse_error(TOK, FMT, ...) do { (context->parserUtil.c_location.path = __FILE__, context->parserUtil.c_location.line = __LINE__, _parse_error(&context->parserUtil, TOK, FMT __VA_OPT__(,)  __VA_ARGS__)); } while (0)
 
-void import_init_line_positions(Import* import);
-static int pos_to_line_index(Import* import, int position);
+#ifdef TRACY_ENABLE
+    #define PROFILE_START() TracyCZone(zone, 1); push_profile_zone(&context->parserUtil, zone)
+    #define PROFILE_END() TracyCZoneEnd(zone); pop_profile_zone(&context->parserUtil)
+#else
+    #define PROFILE_START()
+    #define PROFILE_END()
+#endif
 
-
-#define parse_error(TOK, FMT, ...) do { (context->c_location.path = __FILE__, context->c_location.line = __LINE__, _parse_error(context, TOK, FMT __VA_OPT__(,)  __VA_ARGS__)); } while (0)
-
-// #define check_error_ext(T, ...) do { if ((T)->kind == T_END_OF_FILE) parse_error((const TokenExt*)(void*)(T), __VA_ARGS__); } while (0)
-
-void enter_comptime_mode(ParserContext* context, ComptimeKind kind) {
-    ASSERT(context->comptime_kind == COMPTIME_NONE);
-    context->comptime_kind = kind;
-}
-void exit_comptime_mode(ParserContext* context) {
-    ASSERT(context->comptime_kind != COMPTIME_NONE);
-    context->comptime_kind = COMPTIME_NONE;
-}
-
-#define IS_COMPTIME() (context->comptime_kind != COMPTIME_NONE)
 
 
 Result parse_import(Compilation* compilation, Import* import, AST** out_ast) {
@@ -203,42 +116,43 @@ Result parse_import(Compilation* compilation, Import* import, AST** out_ast) {
     AST* ast = HEAP_ALLOC_OBJECT(AST);
     ast->import = import;
 
-    ParserContext context = {0};
-    context.import = import;
-    context.compilation = compilation;
-    context.driver = compilation->driver;
-    context.head = 0;
-    context.ast = ast;
+    ParserContext _context = {0};
+    ParserContext* context = &_context;
+    context->import = import;
+    context->compilation = compilation;
+    context->driver = compilation->driver;
+    context->ast = ast;
 
-    int res = setjmp(context.jump_state);
+    context->parserUtil.head = 0;
+    int res = setjmp(context->parserUtil.jump_state);
 
     if (res == 0) {
         string text = import->text;
 
-        if (text.len >= 2 && text.ptr[context.head] == '#' && text.ptr[context.head+1] == '!') {
+        if (text.len >= 2 && text.ptr[context->parserUtil.head] == '#' && text.ptr[context->parserUtil.head+1] == '!') {
             // Skip shebang
-            context.head += 2;
-            while (context.head < text.len) {
-                context.head++;
-                if (text.ptr[context.head-1] == '\n')
+            context->parserUtil.head += 2;
+            while (context->parserUtil.head < text.len) {
+                context->parserUtil.head++;
+                if (text.ptr[context->parserUtil.head-1] == '\n')
                     break;
             }
         }
 
-        ast->global_block = parse_block_expression(&context, IN_FILE_SCOPE);
+        ast->global_block = parse_block_expression(context, IN_FILE_SCOPE);
 
         *out_ast = ast;
     } else {
-        cleanup_profile_zones(&context);
+        cleanup_profile_zones(&context->parserUtil);
 
         int line, column;
         string code;
-        bool yes = compute_source_info(import, context.bad_location, &line, &column, &code);
+        bool yes = compute_source_info(import, context->parserUtil.bad_location, &line, &column, &code);
 
         char buffer[1024];
         int len = 0;
-        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[0;30m%s:%d\033[0m\n", context.c_location.path, context.c_location.line);
-        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[0;31m%s:%d:%d:\033[0m %s\n%s", import->path.ptr, line, column, context.error_message, code.ptr);
+        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[37m%s:%d\033[0m\n", context->parserUtil.c_location.path, context->parserUtil.c_location.line);
+        len += snprintf(buffer + len, sizeof(buffer) - len, "\033[31m%s:%d:%d:\033[0m %s\n%s", import->path.ptr, line, column, context->parserUtil.error_message, code.ptr);
         result.kind = FAILURE;
         result.message = string_clone_cptr(buffer);
     }
@@ -351,15 +265,15 @@ ASTExpression_Block* parse_block_expression(ParserContext* context, ParseBlockFl
                 Task task = {};
                 task.kind = TASK_PARSE;
                 task.compilation = context->compilation;
-                task.lex_and_parse.import = driver_create_import_id(context->driver, cstr(resolved_path));
-                compilation_add_import(context->compilation, task.lex_and_parse.import);
+                task.parse.import = driver_create_import_id(context->driver, cstr(resolved_path));
+                compilation_add_import(context->compilation, task.parse.import);
 
                 string_cleanup(&resolved_path);
 
                 Task* pTask = driver_create_task(context->driver, &task);
                 array_push(&context->ast->tasks, &pTask);
                 driver_mark_task_ready(context->driver, pTask, false);
-                new_import.import = task.lex_and_parse.import;
+                new_import.import = task.parse.import;
             }
             
             // @TODO Implement annotation '@external(libc) import "unistd.h"'
@@ -1733,803 +1647,5 @@ bool parse_type(ParserContext* context, ASTType* typename) {
     PROFILE_END();
     return true;
 }
-
-
-
-
-void import_init_line_positions(Import* import) {
-    u32 head = 0;
-
-    array_init(&import->line_positions, import->text.len / 40);
-
-    array_push(&import->line_positions, &head);
-    
-    while(head < import->text.len) {
-        int cur_head = head;
-        char chr = import->text.ptr[head];
-        head++;
-
-        if(chr == '\n') {
-            array_push(&import->line_positions, &head);
-        }
-    }
-}
-
-static int pos_to_line_index(Import* import, int position) {
-    TracyCZone(zone, 1);
-    int* data = import->line_positions.ptr;
-    int  len  = import->line_positions.len;
-    int  high = len-1;
-    int  low  = 0;
-    int  mid, val;
-
-    while (true) {
-        mid = (high+low)/2;
-        val = data[mid];
-        if (position < val) {
-            high = mid-1;
-            if (position >= data[mid-1]) {
-                mid = mid-1;
-                break;
-            }
-        } else if(position > val) {
-            low = mid+1;
-            if (position < data[mid+1]) {
-                break;
-            }
-        } else if (high == low || position == val) {
-            break;
-        }
-    }
-    TracyCZoneEnd(zone);
-    return mid;
-}
-
-bool compute_source_info(Import* import, SourceLocation location, int* out_line, int* out_column, string* out_code) {
-    TracyCZone(zone, 1);
-
-    bool result = false;
-
-    if(out_line) {
-        *out_line = 0;
-    }
-    if(out_column) {
-        *out_column = 0;
-    }
-    if(out_code) {
-        out_code->ptr = NULL;
-        out_code->len = 0;
-        out_code->max = 0;
-    }
-    if(location.import_id == INVALID_IMPORT_ID) {
-        goto end;
-    }
-    
-    string text = {};
-    text.ptr = import->text.ptr;
-    text.len = import->text.len;
-
-    if(!text.ptr) {
-        goto end;
-    }
-
-    int nr_tabs = 0;
-    int line_index = pos_to_line_index(import, location.position);
-    int line = line_index + 1;
-    int column = 1;
-    int head_at_line_start = import->line_positions.ptr[line_index];
-    u32 head = head_at_line_start;
-
-    while(head < text.len) {
-        char chr = text.ptr[head];
-        head++;
-
-        if(chr == '\n') {
-            head--;
-            break;
-        }
-        if(head <= location.position) {
-            column+=1;
-            if(chr == '\t') {
-                nr_tabs++;
-            }
-        }
-    }
-    
-    if(out_line) {
-        *out_line = line;
-    }
-    if(out_column) {
-        *out_column = column;
-    }
-    if(out_code) {
-        char* code = text.ptr + head_at_line_start;
-        int len = head - head_at_line_start;
-        // Create code string like this:
-        //     value = call_func(1, x, 5)
-        //             ^
-
-        out_code->len = len + 1 // length of characters on the line + newline
-            + (column-1) + 1 + 1; // amount of spaces + arrow + newline
-        out_code->max = out_code->len;
-        out_code->ptr = mem__alloc(out_code->max + 1); // +1 for null character
-        memcpy(out_code->ptr, code, len);
-        out_code->ptr[len] = '\n';
-        out_code->ptr[out_code->len] = '\0';
-
-        char* arrow_code = out_code->ptr + len + 1;
-
-        int arrow_head = 0;
-        while(arrow_head < nr_tabs) {
-            arrow_code[arrow_head++] = '\t';
-        }
-        while(arrow_head < column-1) {
-            arrow_code[arrow_head++] = ' ';
-        }
-        arrow_code[arrow_head] = '^';
-        arrow_code[arrow_head+1] = '\n';
-    }
-
-    result = true;
-
-end:
-    TracyCZoneEnd(zone);
-    return result;
-}
-
-
-void _parse_error(ParserContext* context, SourceLocation loc, char* fmt, ...) {
-    context->bad_location = loc;
-
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(context->error_message, sizeof(context->error_message), fmt, ap);
-    va_end(ap);
-
-    longjmp(context->jump_state, 1);
-}
-
-static SourceLocation _srcloc(ParserContext* context) {
-    // @TODO Handle out of bounds
-    SourceLocation loc = {};
-    loc.import_id = context->import->import_id;
-    loc.position = context->head;
-
-    #ifdef DEBUG_BUILD
-    loc.path = context->import->path.ptr;
-    compute_source_info(context->import, loc, &loc.line, NULL, NULL);
-    #endif
-
-    return loc;
-}
-
-static bool _skip_space(ParserContext* context) {
-    u32 head_start = context->head;
-    while (context->head < context->import->text.len) {
-        char rune = context->import->text.ptr[context->head];
-        char rune2 = 0;
-        if (context->head+1 < context->import->text.len) {
-            rune2 = context->import->text.ptr[context->head+1];
-        }
-        if (rune == '/' && rune2 == '/') {
-            context->head += 2;
-            while(context->head < context->import->text.len) {
-                char rune = context->import->text.ptr[context->head];
-                context->head += 1;
-                if(rune == '\n') {
-                    break;
-                }
-            }
-        } else if (rune == '/' && rune2 == '*') {
-            context->head += 2;
-            u32 depth = 1;
-            while(context->head < context->import->text.len) {
-                char rune = context->import->text.ptr[context->head];
-                char rune2 = 0;
-                if (context->head + 1 < context->import->text.len) {
-                    rune2 = context->import->text.ptr[context->head+1];
-                }
-                context->head += 1;
-                if(rune == '/' && rune2 == '*') {
-                    context->head += 1;
-                    depth++;
-                    continue;
-                }
-                if(rune == '*' && rune2 == '/') {
-                    context->head += 1;
-                    depth--;
-                    if(depth == 0)
-                        break;
-                }
-            }
-        } else if (rune == '\t' || rune == ' ' || rune == '\n' || rune == '\r' || rune == '\f') {
-            context->head++;
-        } else {
-            break;
-        }
-    }
-
-    return head_start != context->head;
-}
-
-static int _peek_rune(ParserContext* context, int n) {
-    if (context->head + n >= context->import->text.len) {
-        // _parse_error(context, (const TokenExt*)&context->stream->tokens[context->head], "Unexpected token, wanted '%s'", name_from_token(kind));
-        return EOF_RUNE;
-    }
-    // @TODO Handle out of bounds
-    char current_rune = context->import->text.ptr[context->head + n];
-    return current_rune;
-}
-
-static u32 _headpos(ParserContext* context) {
-    // if (context->head >= context->import->text.len) {
-    //     SourceLocation loc = srcloc();
-    //     // @TODO Fix this. does it happen?
-    //     _parse_error(context, loc, "End of file, internal failure.");
-    //     return -1;
-    // }
-    return context->head;
-}
-
-static bool _match_rune(ParserContext* context, int rune, bool peek_operation) {
-    if (context->head >= context->import->text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected end of file, wanted '%c'", rune);
-        }
-        return false;
-    }
-    char current_rune = context->import->text.ptr[context->head];
-    if (current_rune != rune) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted '%c'", rune);
-        }
-        return false;
-    }
-    context->head++;
-    return true;
-}
-
-static bool _match_word(ParserContext* context, const char* word, bool peek_operation) {
-    if (context->head >= context->import->text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected end of file, wanted '%s'", word);
-        }
-        return false;
-    }
-
-    u32 word_len = strlen(word);
-    u32 index = 0;
-    while (index < context->import->text.len) {
-        char chr = context->import->text.ptr[context->head + index];
-        if (chr != word[index]) {
-            if (!peek_operation) {
-                SourceLocation loc = srcloc();
-                _parse_error(context, loc, "Unexpected token, wanted '%s'", word);
-            }
-            return false;
-        }
-        index++;
-        if (index == word_len) {
-            break;
-        }
-    }
-
-    context->head += index;
-
-    return true;
-}
-
-static bool _match_string(ParserContext* context, string* outstring, bool peek_operation) {
-    if (context->head >= context->import->text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted literal string.");
-        }
-        return false;
-    }
-
-    char rune = context->import->text.ptr[context->head];
-    if (rune != '"') {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted literal string.");
-        }
-        return false;
-    }
-    u32 head = context->head + 1;
-
-    string text = context->import->text;
-    
-    u32 head_start = head;
-    while(head < text.len) {
-        // Handle UTF-8 encoding here? or maybe nothing special is needed?
-        char chr = text.ptr[head];
-        head++;
-        if(chr == '"' && text.ptr[head-2] != '\\') {
-            break;
-        }
-    }
-    // @TODO Handle if we broke out of loop because of EOF without ending quote.
-    u32 head_end = head - 1;
-
-    u32 str_length = head_end - head_start;
-    string outstr = string_create(str_length);
-
-    char* ptr = outstr.ptr;
-    u32 index = 0;
-    int real_count = 0;
-    while (index < str_length) {
-        char chr = text.ptr[head_start + index];
-        index++;
-        if (chr == '\\') {
-            if (index < str_length) {
-                char chr2 = text.ptr[head_start + index];
-                if (chr2 == 'n') {
-                    index++;
-                    ptr[real_count] = '\n';
-                    real_count++;
-                    continue;
-                } else if (chr2 == 't') {
-                    index++;
-                    ptr[real_count] = '\t';
-                    real_count++;
-                    continue;
-                } else if (chr2 == 'r') {
-                    index++;
-                    ptr[real_count] = '\r';
-                    real_count++;
-                    continue;
-                } else if (chr2 == 'e') {
-                    index++;
-                    ptr[real_count] = '\033';
-                    real_count++;
-                    continue;
-                }  else if (chr2 == '"') {
-                    index++;
-                    ptr[real_count] = '"';
-                    real_count++;
-                    continue;
-                }  else if (chr2 == '\'') {
-                    index++;
-                    ptr[real_count] = '\'';
-                    real_count++;
-                    continue;
-                } else if (chr2 == '0') {
-                    index++;
-                    ptr[real_count] = '\0';
-                    real_count++;
-                    continue;
-                } else if (chr2 == '\\') {
-                    index++;
-                    ptr[real_count] = '\\';
-                    real_count++;
-                    continue;
-                } else if (chr2 == 'x') {
-                    index++;
-                    char c0 = text.ptr[head_start + index];
-                    char c1 = text.ptr[head_start + index+1];
-                    index+=2;
-                    if (!is_hex(c0) || !is_hex(c1)) {
-                        char* bad_text     = text.ptr + head_start + index - 4;
-                        int   bad_text_len = (index) - (index - 4);
-                        // @TODO Add location of error.
-                        fprintf(stderr, "ERROR: Invalid escape sequence '%.*s'. (\\xXX)\n", bad_text_len, bad_text);
-                        ASSERT(false);
-                    }
-                    ptr[real_count] = (hex_to_byte(c0) << 4) | hex_to_byte(c1);
-                    real_count++;
-                    continue;
-                } else {
-                    u32 codepoint;
-                    if (chr2 == 'u') {
-                        index++;
-                        char c0 = text.ptr[head_start + index];
-                        char c1 = text.ptr[head_start + index+1];
-                        char c2 = text.ptr[head_start + index+2];
-                        char c3 = text.ptr[head_start + index+3];
-                        index += 4;
-                        if (!is_hex(c0) || !is_hex(c1)|| !is_hex(c2) || !is_hex(c3)) {
-                            char* bad_text     = text.ptr + head_start + index - 6;
-                            int   bad_text_len = (index) - (index - 6);
-                            // @TODO Add location of error.
-                            fprintf(stderr, "ERROR: Invalid escape sequence '%.*s'. (\\uXXXX)\n", bad_text_len, bad_text);
-                            ASSERT(false);
-                        }
-                        // @TODO Error check, c0,c1,c2,c3 should be [0-9a-fA-F]
-                        codepoint = (hex_to_byte(c0) << 12) | (hex_to_byte(c1) << 8) | (hex_to_byte(c2) << 4) | (hex_to_byte(c3));
-                        goto emit_codepoint;
-                    } else if (chr2 == 'U') {
-                        index++;
-                        char c0 = text.ptr[head_start + index];
-                        char c1 = text.ptr[head_start + index+1];
-                        char c2 = text.ptr[head_start + index+2];
-                        char c3 = text.ptr[head_start + index+3];
-                        char c4 = text.ptr[head_start + index+4];
-                        char c5 = text.ptr[head_start + index+5];
-                        char c6 = text.ptr[head_start + index+6];
-                        char c7 = text.ptr[head_start + index+7];
-                        index += 8;
-                        if (!is_hex(c0) || !is_hex(c1)|| !is_hex(c2) || !is_hex(c3)||
-                        !is_hex(c4) || !is_hex(c5)|| !is_hex(c6) || !is_hex(c7)) {
-                            char* bad_text     = text.ptr + head_start + index - 10;
-                            int   bad_text_len = (index) - (index - 10);
-                            // @TODO Add location of error.
-                            fprintf(stderr, "ERROR: Invalid escape sequence '%.*s'. (\\uXXXX)\n", bad_text_len, bad_text);
-                            ASSERT(false);
-                        }
-                        goto emit_codepoint;
-                    }
-                    if (false) {
-                    emit_codepoint:
-                        if (codepoint <= 0x7F) {
-                            ptr[real_count] = codepoint;
-                            real_count+=1;
-                        } else if (codepoint <= 0x7FF) {
-                            ptr[real_count]   = 0b11000000 | (codepoint >> 6);
-                            ptr[real_count+1] = 0b10000000 | (codepoint & 0b111111);
-                            real_count+=2;
-                        } else if (codepoint <= 0xFFFF) {
-                            ptr[real_count]   = 0b11100000 | (codepoint >> 12);
-                            ptr[real_count+1] = 0b10000000 | ((codepoint >> 6) & 0b111111);
-                            ptr[real_count+2] = 0b10000000 | (codepoint & 0b111111);
-                            real_count+=3;
-                        } else if (codepoint <= 0x10FFFF) {
-                            ptr[real_count]   = 0b11100000 | (codepoint >> 18);
-                            ptr[real_count+1] = 0b10000000 | ((codepoint >> 12) & 0b111111);
-                            ptr[real_count+2] = 0b10000000 | ((codepoint >> 6) & 0b111111);
-                            ptr[real_count+3] = 0b10000000 | (codepoint & 0b111111);
-                            real_count+=4;
-                        }
-                        continue;
-                    }
-                }
-            } else {
-                fprintf(stderr, "ERROR: Strings cannot be larger than 65536 characters (token was %d chars.)\n", head_start);
-                ASSERT(false);
-            }
-        }
-        ptr[real_count] = chr;
-        real_count++;
-    }
-    // @TODO Detect missing ending quote
-    outstr.len = real_count;
-    outstr.ptr[outstr.len] = '\0';
-    context->head = head;
-    *outstring = outstr;
-    return true;
-}
-
-static bool _match_int(ParserContext* context, i64* out_value, bool peek_operation) {
-    if (context->head >= context->import->text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected end of file, wanted literal int");
-        }
-        return false;
-    }
-
-    // @TODO match keyword
-    
-    string text = context->import->text;
-    i64 accumulator = 0;
-    u32 head = context->head;
-
-    char rune = text.ptr[head];
-    char rune2 = 0;
-    if (head + 1 < text.len) {
-        rune2 = text.ptr[head+1];
-    }
-    if (rune == '0' && rune2 == 'x') {
-        head += 2;
-        while(head < text.len) {
-            char chr = text.ptr[head];
-            if((chr >= '0' && chr <= '9')) {
-                // @TODO Error for overflow
-                accumulator = accumulator * 16 + chr - '0';
-            } else if ((chr|32) >= 'a' && (chr|32) <= 'f') {
-                accumulator = accumulator * 16 + (chr|32) - 'a' + 10;
-            } else if (chr == '_') {
-                // skip, _ is used for nice formatting in big numbers
-            } else {
-                break;
-            }
-            head++;
-        }
-    } else if (rune == '0' && rune2 == 'o') {
-        head += 2;
-        while(head < text.len) {
-            char chr = text.ptr[head];
-            if(chr >= '0' && chr <= '7') {
-                accumulator = accumulator * 8 + chr - '0';
-            } else if (chr == '_') {
-                // skip
-            } else {
-                break;
-            }
-            head++;
-        }
-    } else if (rune == '0' && rune2 == 'b') {
-        head += 2;
-        while(head < text.len) {
-            char chr = text.ptr[head];
-            if(chr >= '0' && chr <= '1') {
-                accumulator = accumulator * 2 + chr - '0';
-            } else if (chr == '_') {
-                // skip
-            } else {
-                break;
-            }
-            head++;
-        }
-    } else if(rune >= '0' && rune <= '9') {
-        while(head < text.len) {
-            char chr = text.ptr[head];
-            if(chr >= '0' && chr <= '9') {
-                accumulator = accumulator * 10 + chr - '0';
-            } else if (chr == '_') {
-                // skip
-            } else {
-                break;
-            }
-            head++;
-        }
-    } else {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted literal integer.");
-        }
-        return false;
-    }
-
-    context->head = head;
-    *out_value = accumulator;
-    return true;
-}
-
-
-static bool _consume_float_digits(
-    string text,
-    u32* head,
-    double* value,
-    bool fractional,
-    u32* out_count
-) {
-    u32 count = 0;
-    double place = 0.1;
-
-    while (*head < text.len) {
-        char chr = text.ptr[*head];
-
-        if (chr >= '0' && chr <= '9') {
-            i32 digit = chr - '0';
-
-            if (fractional) {
-                *value += digit * place;
-                place *= 0.1;
-            } else {
-                *value = *value * 10.0 + digit;
-            }
-
-            count++;
-            (*head)++;
-        } else if (chr == '_') {
-            // Underscores must separate digits.
-            if (count == 0 ||
-                *head + 1 >= text.len ||
-                text.ptr[*head + 1] < '0' ||
-                text.ptr[*head + 1] > '9') {
-                return false;
-            }
-
-            (*head)++;
-        } else {
-            break;
-        }
-    }
-
-    *out_count = count;
-    return count > 0;
-}
-
-
-static bool _match_float(
-    ParserContext* context,
-    double* out_value,
-    bool peek_operation
-) {
-    string text = context->import->text;
-
-    // @TODO There may be rounding issues if we want to follow IEEE-754.
-
-    if (context->head >= text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected end of file, wanted literal float.");
-        }
-        return false;
-    }
-
-    u32 head = context->head;
-    double value = 0.0;
-    u32 count = 0;
-
-    // Integer part.
-    if (!_consume_float_digits(text, &head, &value, false, &count)) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted literal float.");
-        }
-        return false;
-    }
-
-    bool is_float = false;
-
-    // Fractional part.
-    if (head < text.len && text.ptr[head] == '.') {
-        is_float = true;
-        head++;
-
-        if (!_consume_float_digits(text, &head, &value, true, &count)) {
-            goto invalid_float;
-        }
-    }
-
-    // Scientific notation.
-    if (head < text.len &&
-        (text.ptr[head] == 'e' || text.ptr[head] == 'E')) {
-
-        is_float = true;
-        head++;
-
-        bool negative_exponent = false;
-
-        if (head < text.len &&
-            (text.ptr[head] == '+' || text.ptr[head] == '-')) {
-            negative_exponent = text.ptr[head] == '-';
-            head++;
-        }
-
-        if (head >= text.len ||
-            text.ptr[head] < '0' ||
-            text.ptr[head] > '9') {
-            goto invalid_float;
-        }
-
-        i32 exponent = 0;
-
-        while (head < text.len) {
-            char chr = text.ptr[head];
-
-            if (chr >= '0' && chr <= '9') {
-                // Prevent integer overflow on enormous exponents.
-                if (exponent < 100000) {
-                    exponent = exponent * 10 + chr - '0';
-
-                    if (exponent > 100000) {
-                        exponent = 100000;
-                    }
-                }
-                head++;
-            } else if (chr == '_') {
-                if (head + 1 >= text.len ||
-                    text.ptr[head + 1] < '0' ||
-                    text.ptr[head + 1] > '9') {
-                    goto invalid_float;
-                }
-                head++;
-            } else {
-                break;
-            }
-        }
-
-        // Apply exponent using exponentiation by squaring.
-        double scale = 10.0;
-        double factor = 1.0;
-
-        while (exponent > 0) {
-            if (exponent & 1) {
-                factor *= scale;
-            }
-
-            scale *= scale;
-            exponent >>= 1;
-        }
-
-        if (negative_exponent) {
-            value /= factor;
-        } else {
-            value *= factor;
-        }
-    }
-
-    // Plain integers are not float literals.
-    if (!is_float) {
-        goto invalid_float;
-    }
-
-    context->head = head;
-    *out_value = value;
-    return true;
-
-invalid_float:
-    if (!peek_operation) {
-        SourceLocation loc = srcloc();
-        _parse_error(context, loc, "Invalid literal float.");
-    }
-
-/*
-Test data to try
-123.456	123.456
-0.5	0.5
-12.244e5	1224400
-12e5	1200000
-12e-5	0.00012
-1_000.25	1000.25
-1.5E+2	150
-123	Not a float
-12.	Invalid
-12.abc	Invalid
-12e	Invalid
-12e+	Invalid
-1__2.3	Invalid
-*/
-
-    return false;
-}
-
-static bool _match_id(ParserContext* context, cstring* outstring, bool peek_operation) {
-    if (context->head >= context->import->text.len) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "EOF, wanted identifier");
-        }
-        return false;
-    }
-  
-    string text = context->import->text;
-    u32 head_start = context->head;
-    u32 head = context->head;
-
-    char rune = text.ptr[head];
-    if(! (((rune|32) >= 'a' && (rune|32) <= 'z') || rune == '_' || (unsigned)rune > 128)) {
-        if (!peek_operation) {
-            SourceLocation loc = srcloc();
-            _parse_error(context, loc, "Unexpected token, wanted identifier.");
-        }
-        return false;
-    }
-
-    cstring outstr = {};
-    outstr.ptr = text.ptr + head_start;
-
-    while(head < text.len) {
-        char rune = text.ptr[head];
-        if(((rune|32) >= 'a' && (rune|32) <= 'z') || rune == '_' || (rune >= '0' && rune <= '9') || (unsigned)rune > 128) {
-            head++;
-        } else {
-            break;
-        }
-    }
-    outstr.len = head - head_start;
-    context->head = head;
-
-    *outstring = outstr;
-    return true;
-}
-
-
-static void _advance(ParserContext* context) {
-    if (context->head >= context->import->text.len)
-        return;
-    // @TODO Advance more than one byte if unicode character.
-    context->head += 1;
-}
-
-
-
 
 

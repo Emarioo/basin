@@ -12,9 +12,6 @@
 
 #include "basin/logger.h"
 
-#include <setjmp.h>
-#include <stdarg.h>
-
 
 typedef struct DataptrReloc {
     u32         pc_offset;
@@ -471,18 +468,22 @@ void x86_generate(CodegenContext* context) {
         - Function calls. Non volatile registers.
     */
 
-    X86Builder _builder = {};
+    MachineBuilder _builder = {};
     _builder.function = context->machine_func;
+    X86ModeFlags pointerMode = 0;
+    X86ModeFlags defaultMode = 0;
     switch (context->compilation->target_arch) {
         case BASIN_TARGET_ARCH_x86_64: {
             _builder.pointer_size = 8;
             context->max_machine_registers = 16;
+            pointerMode = X86_REG_SIZE_8;
+            defaultMode = X86_REG_SIZE_8;
         } break;
         // @TODO 32-bit x86
         default: ASSERT(false);
     }
 
-    X86Builder* builder = &_builder;
+    MachineBuilder* builder = &_builder;
     
 
     //
@@ -493,6 +494,7 @@ void x86_generate(CodegenContext* context) {
     ASSERT((frameSize & 15) == 0); // Must be 16-byte aligned
 
     int start_of_locals = extraFrameSize;
+
 
     // @TODO If the function is process entry point on Linux then it is already 16-byte aligned.
     //   We therefore need to add +8 to frame size. Or don't push RBP but we want RBP so can't do that.
@@ -506,7 +508,7 @@ void x86_generate(CodegenContext* context) {
 
     x86_emit_push(builder, X64_REG_BP);
     x86_emit_sub_imm(builder, X64_REG_SP, frameSize);
-    x86_emit_mov(builder, X64_REG_BP, X64_REG_SP);
+    x86_emit_mov(builder, X64_REG_BP, X64_REG_SP, pointerMode);
     // @TODO We should fixup frame size when done with codegen. In the loop below we may need bigger stack for temporary values or big stack for arguments.
     //   Since we don't know in advance we would fixup frame size afterwards.
 
@@ -558,7 +560,7 @@ void x86_generate(CodegenContext* context) {
                     int machine_out = alloc_machine_register(context);
                     context->reg_to_machine_register[ir_inst->output].machine_register = machine_out;
     
-                    x86_emit_mov(builder, machine_out, machine_in0);
+                    x86_emit_mov(builder, machine_out, machine_in0, defaultMode);
                     op0 = machine_out;
                     op1 = machine_in1;
                     // x86_emit_add(builder, machine_out, machine_in1);
@@ -572,20 +574,20 @@ void x86_generate(CodegenContext* context) {
                     case IR_DIV: {
                         int extraReg = alloc_specific_machine_register(context, X64_REG_A);
                         int extraReg2 = alloc_specific_machine_register(context, X64_REG_D);
-                        x86_emit_mov(builder, extraReg, op0);
+                        x86_emit_mov(builder, extraReg, op0, defaultMode);
                         x86_emit_cdq(builder, X64_REG_A, X64_REG_A);
                         x86_emit_idiv(builder, extraReg, op1);
-                        x86_emit_mov(builder, op0, extraReg);
+                        x86_emit_mov(builder, op0, extraReg, defaultMode);
                         free_machine_register(context, extraReg);
                         free_machine_register(context, extraReg2);
                     } break;
                     case IR_MOD: {
                         int extraReg = alloc_specific_machine_register(context, X64_REG_A);
                         int extraReg2 = alloc_specific_machine_register(context, X64_REG_D);
-                        x86_emit_mov(builder, extraReg, op0);
+                        x86_emit_mov(builder, extraReg, op0, defaultMode);
                         x86_emit_cdq(builder, X64_REG_A, X64_REG_A);
                         x86_emit_idiv(builder, extraReg, op1);
-                        x86_emit_mov(builder, op0, extraReg2);
+                        x86_emit_mov(builder, op0, extraReg2, defaultMode);
                         free_machine_register(context, extraReg);
                         free_machine_register(context, extraReg2);
                     } break;
@@ -817,7 +819,7 @@ void x86_generate(CodegenContext* context) {
                     //     }
 
                     //     // @TODO We are potentially overwriting used registers which is why we need to save used volatile registers.
-                        x86_emit_mov(builder, table[i], machine_reg);
+                        x86_emit_mov(builder, table[i], machine_reg, defaultMode);
                     }
 
 
@@ -845,7 +847,7 @@ void x86_generate(CodegenContext* context) {
                     } else {
                         // Otherwise move EAX to allocated register.
                         reg = alloc_machine_register(context);
-                        x86_emit_mov(builder, reg, X64_REG_A);
+                        x86_emit_mov(builder, reg, X64_REG_A, defaultMode);
                     }
                     int ir_reg = CALL_GET_RET_VALUE(ir_inst, 0);
                     context->reg_to_machine_register[ir_reg].machine_register = reg;
@@ -874,7 +876,7 @@ void x86_generate(CodegenContext* context) {
 
                     if (X64_REG_A != machine_reg) {
                         // @TODO Optimize register allocation so that we'll put it in register EAX and don't need this move, most of the time.
-                        x86_emit_mov(builder, X64_REG_A, machine_reg);
+                        x86_emit_mov(builder, X64_REG_A, machine_reg, defaultMode);
                     }
                 } else {
                     ASSERT((false, "x86 gen can't handle multiple return values"));
@@ -925,8 +927,8 @@ void arm_generate(CodegenContext* context) {
     //     ASSERT(false);
     // }
 
-    ARMBuilder _builder = {};
-    ARMBuilder* builder = &_builder;
+    MachineBuilder _builder = {};
+    MachineBuilder* builder = &_builder;
     _builder.function = context->machine_func;
     switch (target_arch) {
         case BASIN_TARGET_ARCH_arm: {

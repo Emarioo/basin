@@ -30,7 +30,7 @@ ENABLE_TRACY  ?= 1
 
 BASIN_CFLAGS ?=
 BASIN_CFLAGS += -Wall -Werror -Wextra
-BASIN_CFLAGS += -Wno-unused-value -Wno-unused-variable -Wno-unused-function -Wno-unused-parameter -Wno-cast-function-type # @TODO Remove these and fix errors for final release?
+BASIN_CFLAGS += -Wno-unused-value -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-unused-parameter -Wno-cast-function-type # @TODO Remove these and fix errors for final release?
 BASIN_CFLAGS += -fPIC # needed for shared library
 BASIN_CFLAGS += -I $(BASIN_ROOT)/include -I $(BASIN_ROOT)/src
 BASIN_CFLAGS += -g -DDEBUG_BUILD
@@ -58,6 +58,7 @@ endif
 BASIN_SRCDIRS := \
   $(BASIN_ROOT)/src \
   $(BASIN_ROOT)/src/basin \
+  $(BASIN_ROOT)/src/basin/assembler \
   $(BASIN_ROOT)/src/basin/backend \
   $(BASIN_ROOT)/src/basin/core \
   $(BASIN_ROOT)/src/basin/extra \

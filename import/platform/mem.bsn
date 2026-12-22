@@ -1,0 +1,18 @@
+
+/*
+    Platform memory functions
+*/
+
+
+
+mem__allocate :: fn (size: uint, ptr: void*) -> void* {
+    if size == 0 {
+        free(ptr)
+        return null
+    }
+    if old_ptr! {
+        return malloc(size)
+    }
+    return realloc(old_ptr, size);
+}
+

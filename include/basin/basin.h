@@ -145,16 +145,20 @@ typedef struct BasinCompileOptions {
 //#########################################
 
 
-
 /*
-    Compile a file.
+    Perform a compilation out of the specified options.
 
-    @param options Compile options.
+    @param options Compile options which configure architecture, debug, optimizations.
     @return Result of compilation. Contains error messages or SUCCESS status.
 */
 BASIN_API BasinResult basin_compile(const BasinCompileOptions* options);
-BASIN_API void basin_free_result(BasinResult* result);
 
+/*
+    Frees result.
+
+    @param result To be freed.
+*/
+BASIN_API void        basin_free_result(BasinResult* result);
 
 
 //#########################################
@@ -188,6 +192,63 @@ BASIN_API BasinResult basin_parse_arguments(const char* arguments, BasinCompileO
     @return Result of compilation. Contains error messages or SUCCESS status.
 */
 BASIN_API BasinResult basin_parse_argv(int argc, const char** argv, BasinCompileOptions* out_options);
+
+
+// ###########################################
+//            WORK IN PROGRESS
+//  below functions should give more control
+//  and better utilization of all threads
+//  by submitting multiple compile options.
+// ###########################################
+
+// typedef void BasinDriver;
+
+// /*
+//     Creates an instance of the compiler. It owns memory,
+//     keeps track of compilations, tasks, dependencies,
+//     file imports, and compile options.
+
+//     The name driver reflects the pool of threads which picks
+//     compile tasks to execute.
+
+//     @TODO Add BasinDriverOptions for file system and malloc override capabilities?
+
+//     @returns An opaque handle to the driver instance.
+// */
+// BASIN_API BasinDriver* basin_driver_initialize();
+
+// /*
+//     Frees memory associated with the driver.
+
+//     @param driver The instance to cleanup.
+// */
+// BASIN_API void basin_driver_cleanup(BasinDriver* driver);
+
+// /*
+//     Add a compilation task to the driver.
+
+//     @TODO Allow submitting tasks while the basin driver is running?
+
+//     @param options Configures the target and compile options.
+//     @return Result of compilation. Contains error messages or SUCCESS status.
+// */
+// BASIN_API BasinResult basin_driver_submit(BasinDriver* driver, const BasinCompileOptions* options);
+
+// /*
+//     Processes all submitted compilations. It returns when all tasks have completed.
+//     Some may give errors, others may be completed.
+
+//     @return Result of compilation. Contains error messages or SUCCESS status.
+// */
+// BASIN_API BasinResult basin_driver_run(BasinDriver* driver);
+
+// /*
+//     Frees result (allocated error messages) from driver.
+
+//     @param driver The object (driver) owning the memory.
+//     @param result The result to free.
+// */
+// BASIN_API void basin_free_result(BasinDriver* driver, BasinResult* result);
 
 
 
