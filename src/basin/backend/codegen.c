@@ -469,12 +469,14 @@ void x86_generate(CodegenContext* context) {
     */
 
     MachineBuilder _builder = {};
-    _builder.function = context->machine_func;
+    MachineBuilder* builder = &_builder;
+    builder_attach_function(builder, context->machine_func);
+
     X86ModeFlags pointerMode = 0;
     X86ModeFlags defaultMode = 0;
     switch (context->compilation->target_arch) {
         case BASIN_TARGET_ARCH_x86_64: {
-            _builder.pointer_size = 8;
+            builder->pointer_size = 8;
             context->max_machine_registers = 16;
             pointerMode = X86_REG_SIZE_8;
             defaultMode = X86_REG_SIZE_8;
@@ -483,7 +485,6 @@ void x86_generate(CodegenContext* context) {
         default: ASSERT(false);
     }
 
-    MachineBuilder* builder = &_builder;
     
 
     //
@@ -891,7 +892,7 @@ void x86_generate(CodegenContext* context) {
     }
 
     // Make sure we end with a return
-    if (builder->function->code[builder->function->code_len-1] != OPCODE_RET) {
+    if (builder->buffer[builder->buffer_len-1] != OPCODE_RET) {
         EPILOG();
         x86_emit_ret(builder);
     }
@@ -929,7 +930,7 @@ void arm_generate(CodegenContext* context) {
 
     MachineBuilder _builder = {};
     MachineBuilder* builder = &_builder;
-    _builder.function = context->machine_func;
+    builder_attach_function(builder, context->machine_func);
     switch (target_arch) {
         case BASIN_TARGET_ARCH_arm: {
             builder->pointer_size = 4;
@@ -1356,7 +1357,7 @@ void arm_generate(CodegenContext* context) {
     for(int i=0;i<array_size(&dataptr_relocs);i++) {
         DataptrReloc* rel = array_getptr(&dataptr_relocs, i);
 
-        i32 disp32_offset = arm_get_pc(builder);
+        i32 disp32_offset = builder_buffer_size(builder);
         // arm_emit4(builder, (u32)rel->data_offset); // do this when absolute?
         arm_emit4(builder, disp32_offset - rel->pc_offset - 12); // Trial and error to find this value.
         arm_set_imm12(builder, rel->pc_offset, disp32_offset - rel->pc_offset - 8);
@@ -1367,7 +1368,7 @@ void arm_generate(CodegenContext* context) {
     array_cleanup(&dataptr_relocs);
     array_cleanup(&codeptr_relocs);
 
-
+    builder_attach_function(builder, context->machine_func);
 
     PROFILE_END();
 }

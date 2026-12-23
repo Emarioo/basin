@@ -4,6 +4,7 @@
 #include "basin/frontend/parser_util.h"
 #include "basin/backend/x86_gen.h"
 #include "basin/backend/x86_defs.h"
+#include "basin/backend/objfile.h"
 
 
 
@@ -12,10 +13,11 @@ struct Section {
     string   name;
     string   flags;
 
-    // u8* data;
-    // u32 data_len;
+    u8* data;
+    u32 data_len;
+    u32 data_max;
 
-    MachineFunction machineFunction;
+    // MachineFunction machineFunction;
     
     // int     objects_len;
     // int     objects_max;
@@ -107,7 +109,7 @@ typedef struct {
 #endif
 
 void parse_content(AssemblerContext* context);
-
+void prepare_object_data(AssemblerContext* context);
 void parse_instruction(AssemblerContext* context, cstring symbol, SourceLocation symbol_loc);
 
 Result parse_assembly_import(Compilation* compilation, Import* import) {
@@ -155,11 +157,14 @@ Result parse_assembly_import(Compilation* compilation, Import* import) {
         }
 
         parse_content(context);
-        // ast->global_block = parse_block_expression(&context, IN_FILE_SCOPE);
 
-        // @TODO Assemble object file?
+        prepare_object_data(context);
 
-        // *out_ast = ast;
+        bool result = generate_object_file(compilation);
+        if (!result) {
+            compilation->driver->failed = true;
+        }
+
     } else {
         cleanup_profile_zones(&context->parserUtil);
 
@@ -179,32 +184,83 @@ Result parse_assembly_import(Compilation* compilation, Import* import) {
     return result;
 }
 
+void prepare_object_data(AssemblerContext* context) {
+    ObjectFile* obj = HEAP_ALLOC_OBJECT(ObjectFile);
+    *obj = (ObjectFile){};
+
+    for (int i=0;i<context->sections.len;i++) {
+        Section* sec = &context->sections.ptr[i];
+        array_push(&obj->sections, (ObjectSection*)NULL);
+        ObjectSection* objsec = array_getptr(&obj->sections, obj->sections.len-1);
+        objsec->name = sec->name;
+        objsec->data = sec->data;
+        objsec->data_len = sec->data_len;
+        objsec->data_max = sec->data_max;
+        for (int ci=0;ci<(int)sec->flags.len;ci++) {
+            char chr = sec->flags.ptr[ci];
+            if (chr == 'a') {
+                objsec->flags |= OBJSEC_ALLOCATED;
+            } else if (chr == 'w') {
+                objsec->flags |= OBJSEC_WRITEABLE;
+            } else if (chr == 'x') {
+                objsec->flags |= OBJSEC_EXECUTABLE;
+            }
+        }
+        // objsec->relocations = ;
+    }
+
+    // @TODO Handle error
+    context->compilation->objectFile = obj;
+}
+
+
+void deselect_current_section(AssemblerContext* context) {
+    if (context->currentSection) {
+        builder_detach_buffer(&context->builder,
+            &context->currentSection->data,
+            &context->currentSection->data_len,
+            &context->currentSection->data_max);
+        context->currentSection = NULL;
+    }
+}
+
 void select_section(AssemblerContext* context, cstring name, cstring flags, SourceLocation flags_loc) {
     // @TODO Handle flags
+    Section* foundSection = NULL;
     for (int i=0;i<array_size(&context->sections);i++) {
         Section* sec = &context->sections.ptr[i];
         if (string_equal(cstr(sec->name), name)) {
-            // Reuse existing.
-            context->currentSection = sec;
-            context->builder.function = &context->currentSection->machineFunction;
+            foundSection = sec;
+            break;
 
-            // Flags as empty suggests no flags were specified.
-            if (sec->flags.len == 0 && flags.len != 0) {
-                // Previous section had no flags.
-                // Use the ones we passed.
-                context->currentSection->flags = string_clone_cstr(flags);
-            } else if (flags.len != 0 && !string_equal(cstr(sec->flags), flags)) {
-                parse_error(flags_loc, "Section was declared previously with different flags (%s != %s)", sec->flags, flags.ptr);
-            }
-            return;
         }
     }
 
-    array_push(&context->sections, (Section*)NULL);
-    context->currentSection = &context->sections.ptr[context->sections.len-1];
-    context->builder.function = &context->currentSection->machineFunction;
-    context->currentSection->name = string_clone_cstr(name);
-    context->currentSection->flags = string_clone_cstr(flags);
+    if (!foundSection) {
+        array_push(&context->sections, (Section*)NULL);
+        foundSection = &context->sections.ptr[context->sections.len-1];
+        foundSection->name = string_clone_cstr(name);
+        foundSection->flags = string_clone_cstr(flags);
+    } else {
+        // Flags as empty suggests no flags were specified.
+        if (foundSection->flags.len == 0 && flags.len != 0) {
+            // Previous section had no flags.
+            // Use the ones we passed.
+            foundSection->flags = string_clone_cstr(flags);
+        } else if (flags.len != 0 && !string_equal(cstr(foundSection->flags), flags)) {
+            parse_error(flags_loc, "Section was declared previously with different flags (%s != %s)", foundSection->flags, flags.ptr);
+        }
+    }
+
+    if (context->currentSection) {
+        deselect_current_section(context);
+    }
+
+    context->currentSection = foundSection;
+    builder_attach_buffer(&context->builder,
+        context->currentSection->data,
+        context->currentSection->data_len,
+        context->currentSection->data_max);
 }
 
 void parse_content(AssemblerContext* context) {
@@ -313,11 +369,23 @@ void parse_content(AssemblerContext* context) {
 
                     printf("BYTE %d\n", (int)value);
 
+                } else if (string_equal_cstr(symbol, ".extern")) {
+                    
+                    // @TODO Parse strings separated by commas
+
+                    printf("EXTERN\n");
+
                 } else if (string_equal_cstr(symbol, ".fill")) {
                     
                     // @TODO Parse strings separated by commas
 
                     printf("FILL\n");
+
+                } else if (string_equal_cstr(symbol, ".global") || string_equal_cstr(symbol, ".globl")) {
+                    
+                    // @TODO Parse strings separated by commas
+
+                    printf("GOBAL\n");
 
                 } else if (string_equal_cstr(symbol, ".include")) {
                     
@@ -422,19 +490,17 @@ void parse_content(AssemblerContext* context) {
 
     }
 
+    // This will detach buffer from builder to section struct.
+    // Very important!
+    deselect_current_section(context);
+
     for (int i=0;i<context->sections.len;i++) {
         Section* sec = &context->sections.ptr[i];
         printf("SECTION %s\n", sec->name.ptr);
-        dump_hex(sec->machineFunction.code, sec->machineFunction.code_len, 8);
+        dump_hex(sec->data, sec->data_len, 8);
     }
-
-    // sections
-    // labels
-    // instructions
-    // data words
     
     PROFILE_END();
-
 }
 
 

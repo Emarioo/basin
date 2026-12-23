@@ -17,12 +17,126 @@ typedef struct ObjectContext {
 
     // These are also stored in 'compilation' but cached here for easy access
     MachineProgram* machine_program;
-    IRProgram* ir_program;
+    
+    ObjectFile*     objfile;
 } ObjectContext;
 
 void generate_coff(ObjectContext* context);
 void generate_elf(ObjectContext* context);
 
+
+bool objfile_from_program(ObjectContext* context, IRProgram* ir_program, MachineProgram* machine_program) {
+    ObjectFile* objfile = HEAP_ALLOC_OBJECT(ObjectFile);
+    *objfile = (ObjectFile){};
+    context->objfile = objfile;
+
+    int textSectionIndex = 0;
+
+    
+    int symbolId_start_of_sections = objfile->symbols.len;
+
+    array_init(&objfile->sections, atomic_array_size(&ir_program->sections));
+    for (int i=0;i<atomic_array_size(&ir_program->sections);i++) {
+        IRSection* irsec = atomic_array_getptr(&ir_program->sections, i);
+
+        if (i == SECTION_ID_STACK) {
+            textSectionIndex = SECTION_ID_STACK;
+            array_push(&objfile->sections, (ObjectSection*)NULL);
+            continue;
+        }
+
+        int sectionId = objfile->sections.len-1;
+
+        array_push(&objfile->sections, (ObjectSection*)NULL);
+        ObjectSection* objsec = array_getptr(&objfile->sections, objfile->sections.len-1);
+
+        objsec->name = string_clone_cstr(cstr(irsec->name));
+        objsec->alignment = irsec->dataAlignment;
+        objsec->data = irsec->data; // @TODO Memory leak, unexpected reference to someone elses memory! Mark/destroy IRProgram if we dont want to duplicate the memory.
+        objsec->data_len = irsec->data_len;
+        objsec->data_max = irsec->data_cap;
+        // objsec->flags = ; // @TODO Handle flags
+        // objsec->relocations = ;
+
+        array_push(&objfile->symbols, (ObjectSymbol*)NULL);
+        ObjectSymbol* objsym = array_getptr(&objfile->symbols, objfile->symbols.len-1);
+
+        objsym->name = string_clone_cstr(cstr(objsec->name));
+        objsym->sectionId = sectionId;
+        objsym->sectionOffset = 0;
+        objsym->type = SYMBOL_SECTION;
+    }
+
+    ObjectSection* textSection = array_getptr(&objfile->sections, textSectionIndex);
+
+    switch (context->compilation->target_arch) {
+        case BASIN_TARGET_ARCH_i386:
+        case BASIN_TARGET_ARCH_x86_64: {
+            textSection->alignment = 1;
+        } break;
+        case BASIN_TARGET_ARCH_arm:
+        case BASIN_TARGET_ARCH_aarch64: {
+            textSection->alignment = 4;
+        } break;
+        default: ASSERT(false);
+    }
+    textSection->name = string_clone_cptr(".text");
+    // textSection->flags // @TODO Flags
+    // textSection->relocations
+
+    int totalSize = 0;
+    for (int i = 0; i < machine_program->functions.len; i++) {
+        MachineFunction* macfunc = atomic_array_getptr(&machine_program->functions, i);
+        totalSize += macfunc->code_len;
+    }
+    textSection->data = calloc(totalSize, 1);
+    textSection->data_len = totalSize;
+    textSection->data_max = totalSize;
+
+    int symbolId_start_of_functions = objfile->symbols.len;
+
+    int writeHead = 0;
+    for (int i = 0; i < machine_program->functions.len; i++) {
+        MachineFunction* macfunc = atomic_array_getptr(&machine_program->functions, i);
+        IRFunction* irfunc = atomic_array_getptr(&ir_program->functions, macfunc->function_id);
+        
+        array_push(&objfile->symbols, (ObjectSymbol*)NULL);
+        ObjectSymbol* objsym = array_getptr(&objfile->symbols, objfile->symbols.len-1);
+
+        objsym->name = string_clone_cstr(cstr(irfunc->name));
+        objsym->sectionId = textSectionIndex;
+        objsym->sectionOffset = writeHead;
+
+        memcpy(textSection->data + writeHead, macfunc->code, macfunc->code_len);
+        writeHead += macfunc->code_len;
+
+        for (int ri=0;ri<array_size(&macfunc->relocations);ri++) {
+            MachineRelocation* rel = array_getptr(&macfunc->relocations, ri);
+
+            array_push(&textSection->relocations, (ObjectRelocation*)NULL);
+            ObjectRelocation* objrel = array_getptr(&textSection->relocations, textSection->relocations.len-1);
+            objrel->offset = rel->code_offset;
+
+            switch (rel->type) {
+                case RELOCATION_TYPE_FUNCTION: {
+                    objrel->type = OBJREL_FUNCTION_CALL;
+                    objrel->symbolId = symbolId_start_of_functions + rel->function_id;
+                    objrel->addend = 0;
+                } break;
+                case RELOCATION_TYPE_DATA_OBJECT: {
+                    objrel->type = OBJREL_DATA_OBJECT; 
+                    objrel->symbolId = symbolId_start_of_sections + rel->section_id;
+                    objrel->addend = rel->value_offset;
+                } break;
+                default: ASSERT(false);
+            }
+        }
+
+    }
+
+    // @TODO variables?
+    return true;
+}
 
 bool generate_object_file(Compilation* compilation) {
     PROFILE_START()
@@ -34,7 +148,11 @@ bool generate_object_file(Compilation* compilation) {
     ObjectContext context = {};
     context.compilation = compilation;
     context.machine_program = compilation->machine_program;
-    context.ir_program = compilation->program;
+    context.objfile = compilation->objectFile;
+    if (!compilation->objectFile) {
+        objfile_from_program(&context, compilation->program, compilation->machine_program);
+        compilation->objectFile = context.objfile;
+    }
 
     switch (compilation->target_format) {
         case BASIN_TARGET_FORMAT_coff: {
@@ -54,28 +172,21 @@ bool generate_object_file(Compilation* compilation) {
 
 
 void print_compilation(ObjectContext* context) {
-    
+    ObjectFile* objfile = context->objfile;
 
-    printf("Sections [%d]\n", atomic_array_size(&context->ir_program->sections));
-    for (int i=0;i<atomic_array_size(&context->ir_program->sections);i++) {
-        IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, i);
+    printf("Sections [%d]\n", array_size(&objfile->sections));
+    for (int i=0;i<array_size(&objfile->sections);i++) {
+        ObjectSection* objsec = array_getptr(&objfile->sections, i);
 
-        printf("  %s, %d bytes\n", ir_section->name.ptr, (int)ir_section->data_len);
+        printf("  %s, %d bytes\n", objsec->name.ptr, (int)objsec->data_len);
     }
     
-    printf("Functions [%d]\n", atomic_array_size(&context->machine_program->functions));
-    for (int i=0;i<atomic_array_size(&context->machine_program->functions);i++) {
-        MachineFunction* function = atomic_array_getptr(&context->machine_program->functions, i);
-        IRFunction* ir_function = atomic_array_getptr(&context->ir_program->functions, function->function_id);
+    printf("Symbols [%d]\n", array_size(&objfile->symbols));
+    for (int i=0;i<array_size(&objfile->symbols);i++) {
+        ObjectSymbol* objsym = array_getptr(&objfile->symbols, i);
+        ObjectSection* objsec = array_getptr(&objfile->sections, objsym->sectionId);
 
-        printf("  %s, %d bytes\n", ir_function->name.ptr, (int)function->code_len);
-    }
-
-    printf("Data Objects [%d]\n", atomic_array_size(&context->ir_program->variables));
-    for (int i=0;i<atomic_array_size(&context->ir_program->variables);i++) {
-        IRDataObject* ir_variable = atomic_array_getptr(&context->ir_program->variables, i);
-
-        printf("  %s, %d bytes\n", ir_variable->name.ptr, (int)ir_variable->size);
+        printf("  %s, %s + 0x%x\n", objsym->name.ptr, objsec->name.ptr, objsym->sectionOffset);
     }
 }
 
@@ -101,6 +212,9 @@ int get_ir_id_from_machine_id(ObjectContext* context, int machine_function_id) {
 void generate_coff(ObjectContext* context) {
     PROFILE_START()
 
+    ASSERT(!context->objfile);
+
+#ifdef gone
     if (DUMP_INTERNAL_DATA()) {
         print_compilation(context);
     }
@@ -159,7 +273,7 @@ void generate_coff(ObjectContext* context) {
 
     fs__write(handle, COFF_File_Header_SIZE, &exec_section, Section_Header_SIZE);
 
-    // @NOTE We start from i=1 because first section is stack which isn't a real section
+    // We start from i=1 because first section is stack which isn't a real section
     for (int i=1;i<atomic_array_size(&context->ir_program->sections);i++) {
         IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, i);
         Section_Header section = {};
@@ -321,13 +435,18 @@ void generate_coff(ObjectContext* context) {
     fs__write(handle, 0, &header, COFF_File_Header_SIZE);
 
     fs__close(handle);
+    #endif
     
     PROFILE_END()
+
 }
 
 
 void generate_elf(ObjectContext* context) {
     PROFILE_START()
+
+    ObjectFile* objfile = context->objfile;
+    ASSERT(objfile);
 
     if (DUMP_INTERNAL_DATA()) {
         print_compilation(context);
@@ -411,13 +530,13 @@ void generate_elf(ObjectContext* context) {
 
     int num_sections = 0;
     num_sections += 1; // null section
-    num_sections += 1; // text section
-    num_sections += 1; // relocation text section
     num_sections += 1; // symbol table
     num_sections += 1; // note gnu
     num_sections += 1; // string table for symbols
     num_sections += 1; // string table for sections
-    num_sections += 2 * (atomic_array_size(&context->ir_program->sections) - 1); // 2* for relocation and the actual section, -1 because it includes stack section
+    
+    // "2*" for relocation section and the actual section.
+    num_sections += 2 * objfile->sections.len;
     ELF_SET(&header, e_shnum, num_sections);
 
     Elf32_Shdr null_section32 = {};
@@ -492,42 +611,14 @@ void generate_elf(ObjectContext* context) {
 
     // ir sections include .stack which we don't want but it does not include text section
     // so it evens out making below comparison correct.
-    ASSERT(atomic_array_size(&context->ir_program->sections) <= elfSections_max);
+    ASSERT(objfile->sections.len <= elfSections_max);
 
-    ElfSection* text_section = &elfSections[elfSections_len];
-    *text_section = (ElfSection){};
-    text_section->sec_index = sectionIndex_startOfOtherSections;
-    text_section->rela_index = sectionIndex_startOfOtherSections + 1;
-    elfSections_len++;
 
     int relocationSize = small_elf ? sizeof(Elf32_Rela) : sizeof(Elf64_Rela);
 
-    {
-        ELF_SET(&text_section->sec,sh_type, SHT_PROGBITS);
-        ELF_SET(&text_section->sec,sh_flags, SHF_ALLOC | SHF_EXECINSTR);
-        
-        switch (target_arch) {
-            case BASIN_TARGET_ARCH_i386:
-            case BASIN_TARGET_ARCH_x86_64: {
-                ELF_SET(&text_section->sec,sh_addralign, 1);
-            } break;
-            case BASIN_TARGET_ARCH_arm:
-            case BASIN_TARGET_ARCH_aarch64: {
-                ELF_SET(&text_section->sec,sh_addralign, 4);
-            } break;
-            default: ASSERT(false);
-        }
+    for (int si = 0; si < objfile->sections.len; si++) {
+        ObjectSection* objsec = array_getptr(&objfile->sections, si);
 
-        ELF_SET(&text_section->rela, sh_type, SHT_RELA);
-        ELF_SET(&text_section->rela, sh_flags, 0);
-        ELF_SET(&text_section->rela, sh_link, sectionIndex_symtab);
-        ELF_SET(&text_section->rela, sh_info, text_section->sec_index); // index to section where relocations should be applied
-        ELF_SET(&text_section->rela, sh_addralign, REGISTER_SIZE);
-        ELF_SET(&text_section->rela, sh_entsize, relocationSize);
-    }
-
-    for (int si = 1; si < atomic_array_size(&context->ir_program->sections); si++) {
-        IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, si);
         ElfSection* section = &elfSections[elfSections_len];
         ASSERT(si == elfSections_len); // This is a requirement we assume everywhere in this code.
         elfSections_len++;
@@ -535,22 +626,25 @@ void generate_elf(ObjectContext* context) {
         section->sec_index = sectionIndex_startOfOtherSections + 2 * si;
         section->rela_index = sectionIndex_startOfOtherSections + 2 * si + 1 ;
 
-        if (string_equal_cstr(cstr(ir_section->name), ".bss")) {
-            ELF_SET(&section->sec,sh_type, SHT_NOBITS);
-            ELF_SET(&section->sec,sh_flags, SHF_ALLOC | SHF_WRITE);
-            ELF_SET(&section->sec,sh_addralign, ir_section->dataAlignment);
-            ELF_SET(&section->sec,sh_size, ir_section->data_len);
-        } else if (string_equal_cstr(cstr(ir_section->name), ".rodata")) {
-            ELF_SET(&section->sec,sh_type, SHT_PROGBITS);
-            ELF_SET(&section->sec,sh_flags, SHF_ALLOC);
-            ELF_SET(&section->sec,sh_addralign, ir_section->dataAlignment);
-            ELF_SET(&section->sec,sh_size, ir_section->data_len);
+        int sh_type = 0;
+        int sh_flags = 0;
+        if (string_equal_cstr(cstr(objsec->name), ".text")) {
+            sh_type = SHT_PROGBITS;
+            sh_flags = SHF_ALLOC | SHF_EXECINSTR;
+        } else if (string_equal_cstr(cstr(objsec->name), ".bss")) {
+            sh_type = SHT_NOBITS;
+            sh_flags = SHF_ALLOC | SHF_WRITE;
+        } else if (string_equal_cstr(cstr(objsec->name), ".rodata")) {
+            sh_type = SHT_PROGBITS;
+            sh_flags = SHF_ALLOC;
         } else {
-            ELF_SET(&section->sec,sh_type, SHT_PROGBITS);
-            ELF_SET(&section->sec,sh_flags, SHF_ALLOC | SHF_WRITE);
-            ELF_SET(&section->sec,sh_addralign, ir_section->dataAlignment);
-            ELF_SET(&section->sec,sh_size, ir_section->data_len);
+            sh_type = SHT_PROGBITS;
+            sh_flags = SHF_ALLOC | SHF_WRITE;
         }
+        ELF_SET(&section->sec,sh_type, sh_type);
+        ELF_SET(&section->sec,sh_flags, sh_flags);
+        ELF_SET(&section->sec,sh_addralign, objsec->alignment);
+        ELF_SET(&section->sec,sh_size, objsec->data_len);
         
         int relocationCount = 0;
 
@@ -592,27 +686,16 @@ void generate_elf(ObjectContext* context) {
         ELF_SET(&gnustack_section, sh_name, fileOffset - strtab_base);
         fileOffset += strlen(name) + 1;
         
-        name = ".text";
-        fs__write(handle, fileOffset, name, strlen(name) + 1);
-        ELF_SET(&text_section->sec, sh_name, fileOffset - strtab_base);
-        fileOffset += strlen(name) + 1;
-        
-        name = ".rela.text";
-        fs__write(handle, fileOffset, name, strlen(name) + 1);
-        ELF_SET(&text_section->rela, sh_name, fileOffset - strtab_base);
-        fileOffset += strlen(name) + 1;
-
-        // start at 1 because first section is .stack
-        for (int si=1;si<atomic_array_size(&context->ir_program->sections);si++) {
-            IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, si);
+        for (int si=0;si<array_size(&objfile->sections);si++) {
+            ObjectSection* objsec = array_getptr(&objfile->sections, si);
             ElfSection* section = &elfSections[si];
 
-            fs__write(handle, fileOffset, ir_section->name.ptr, strlen(ir_section->name.ptr) + 1);
+            fs__write(handle, fileOffset, objsec->name.ptr, strlen(objsec->name.ptr) + 1);
             ELF_SET(&section->sec, sh_name, fileOffset - strtab_base);
             fileOffset += strlen(name) + 1;
             
             char buffer[128];
-            size_t len = snprintf(buffer, sizeof(buffer), ".rela%s", ir_section->name.ptr);
+            size_t len = snprintf(buffer, sizeof(buffer), ".rela%s", objsec->name.ptr);
             ASSERT(len < sizeof(buffer) - 1);
             fs__write(handle, fileOffset, buffer, len + 1);
             ELF_SET(&section->rela, sh_name, fileOffset - strtab_base);
@@ -632,8 +715,7 @@ void generate_elf(ObjectContext* context) {
         int bind = STB_LOCAL;
             
         int numberOfSymbols = 1; // null symbol
-        numberOfSymbols += atomic_array_size(&context->ir_program->sections);
-        numberOfSymbols += atomic_array_size(&context->ir_program->functions);
+        numberOfSymbols += objfile->symbols.len;
         // numberOfSymbols += atomic_array_size(&context->ir_program->variables);
 
         ELF_SET(&symtab_section, sh_size, numberOfSymbols * symbolSize);
@@ -658,83 +740,42 @@ void generate_elf(ObjectContext* context) {
             fs__write(handle, fileOffset_symbols + next_symbol_index * symbolSize, ELF_PTR(&symbol), symbolSize);
             next_symbol_index++;
         }
-
-        {
-            Elf32_Sym symbol32 = {};
-            Elf64_Sym symbol64 = {};
-
-            const char* name = ".text";
-            fs__write(handle, fileOffset, name, strlen(name) + 1);
-            size_t name_offset = fileOffset - fileOffset_strtab;
-            fileOffset += strlen(name) + 1;
-
-            ELF_SET(&symbol, st_name, name_offset);
-            ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_SECTION));
-            ELF_SET(&symbol, st_shndx, text_section->sec_index);
-            ELF_SET(&symbol, st_value, 0);
-            
-            if(bind == STB_LOCAL) {
-                ELF_SET(&symtab_section, sh_info, next_symbol_index);
-            }
-
-            fs__write(handle, fileOffset_symbols + next_symbol_index * symbolSize, ELF_PTR(&symbol), symbolSize);
-            next_symbol_index++;
-        }
-
-        for (int si = 1; si < atomic_array_size(&context->ir_program->sections); si++) {
-            IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, si);
-            
-            ElfSection* section = &elfSections[si];
-
-            Elf32_Sym symbol32 = {};
-            Elf64_Sym symbol64 = {};
-
-            fs__write(handle, fileOffset, ir_section->name.ptr, ir_section->name.len + 1);
-            size_t name_offset = fileOffset - fileOffset_strtab;
-            fileOffset += ir_section->name.len + 1;
-
-            ELF_SET(&symbol, st_name, name_offset);
-            ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_SECTION));
-            ELF_SET(&symbol, st_shndx, section->sec_index);
-            ELF_SET(&symbol, st_value, 0);
-            
-            if(bind == STB_LOCAL) {
-                ELF_SET(&symtab_section, sh_info, next_symbol_index + 1);
-            }
-
-            fs__write(handle, fileOffset_symbols + next_symbol_index * symbolSize, ELF_PTR(&symbol), symbolSize);
-            next_symbol_index++;
-        }
         
-        bind = STB_GLOBAL;
-
-        // @TODO All functions should NOT be global.
-
-        int current_function_text_offset = 0;
-        for (int fi=0;fi<atomic_array_size(&context->ir_program->functions);fi++) {
-            IRFunction* ir_function = atomic_array_getptr(&context->ir_program->functions, fi);
-            int mi = get_machine_id_from_ir_id(context, (IRFunction_id)fi);
-            MachineFunction* function = NULL;
-            if (mi != -1) {
-                function = atomic_array_getptr(&context->machine_program->functions, mi);
-            }
+        for (int fi=0;fi<array_size(&objfile->symbols);fi++) {
+            ObjectSymbol* objsym = array_getptr(&objfile->symbols, fi);
 
             Elf32_Sym symbol32 = {};
             Elf64_Sym symbol64 = {};
 
-            fs__write(handle, fileOffset, ir_function->name.ptr, ir_function->name.len + 1);
+            fs__write(handle, fileOffset, objsym->name.ptr, objsym->name.len + 1);
             size_t name_offset = fileOffset - fileOffset_strtab;
-            fileOffset += ir_function->name.len + 1;
+            fileOffset += objsym->name.len + 1;
 
             ELF_SET(&symbol, st_name, name_offset);
             
-            if (function) {
+            if (objsym->type == SYMBOL_PUBLIC_FUNCTION) {
+                bind = STB_GLOBAL;
+                ElfSection* elfSection = &elfSections[objsym->sectionId];
+
                 ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_FUNC));
-                ELF_SET(&symbol, st_shndx, text_section->sec_index);
-                ELF_SET(&symbol, st_value, current_function_text_offset);
-                ELF_SET(&symbol, st_size, function->code_len);
-                current_function_text_offset += function->code_len;
+                ELF_SET(&symbol, st_shndx, elfSection->sec_index);
+                ELF_SET(&symbol, st_value, objsym->sectionOffset);
+                ELF_SET(&symbol, st_size,  0);
+                // @TODO I think size field for functions is necessary
+                //    for something. If so we can add optional size field to ObjectSymbol.
+                // ELF_SET(&symbol, st_size,  function->code_len);
+                // current_function_text_offset += function->code_len;
+            } else if (objsym->type == SYMBOL_SECTION) {
+                ElfSection* elfSection = &elfSections[objsym->sectionId];
+
+                ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_SECTION));
+                ELF_SET(&symbol, st_shndx, elfSection->sec_index);
+                
+                if(bind == STB_LOCAL) {
+                    ELF_SET(&symtab_section, sh_info, next_symbol_index + 1);
+                }
             } else {
+                bind = STB_GLOBAL;
                 ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_NOTYPE));
             }
 
@@ -750,14 +791,6 @@ void generate_elf(ObjectContext* context) {
         ELF_SET(&symbol_strtab_section, sh_size, fileOffset - fileOffset_strtab);
     }
 
-
-    // +1 because null symbol, we put section symbols after the null symbol, then function symbols
-    #undef IR_SECTION_TO_SYMBOL_INDEX
-    #define IR_SECTION_TO_SYMBOL_INDEX(ID) (1 + ID)
-
-    // +1 because null symbol
-    int symbol_index_start_of_functions = 1 + atomic_array_size(&context->ir_program->sections);
-
     
     switch (target_arch) {
         case BASIN_TARGET_ARCH_i386:
@@ -771,52 +804,41 @@ void generate_elf(ObjectContext* context) {
         default: ASSERT(false);
     }
 
-    ELF_SET(&text_section->sec, sh_offset, fileOffset);
-
-    size_t relocationCount = 0;
-    size_t codeSize = 0;
-    for (int i=0;i<atomic_array_size(&context->machine_program->functions);i++) {
-        MachineFunction* function = atomic_array_getptr(&context->machine_program->functions, i);
-        int function_data_offset = fileOffset;
-        fs__write(handle, function_data_offset, function->code, function->code_len);
-        fileOffset += function->code_len;
-
-        codeSize += function->code_len;
-        relocationCount += array_size(&function->relocations);
-    }
-    
-    ELF_SET(&text_section->sec, sh_size, codeSize);
-    ELF_SET(&text_section->rela, sh_size, relocationSize * relocationCount);
     
     fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
 
-    ELF_SET(&text_section->rela, sh_offset, fileOffset);
+    for (int si = 0; si < array_size(&objfile->sections); si++) {
+        ObjectSection* objsec = array_getptr(&objfile->sections, si);
+        ElfSection* section = &elfSections[si];
 
-    for (int i=0;i<atomic_array_size(&context->machine_program->functions);i++) {
-        MachineFunction* function = atomic_array_getptr(&context->machine_program->functions, i);
+        fs__write(handle, fileOffset, objsec->data, objsec->data_len);
+        ELF_SET(&section->sec, sh_offset, fileOffset);
+        fileOffset += objsec->data_len;
 
-        for (int ri=0;ri<array_size(&function->relocations);ri++) {
-            MachineRelocation* rel = array_getptr(&function->relocations, ri);
+        fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
+
+        for (int ri = 0; ri < array_size(&objsec->relocations); ri++) {
+            ObjectRelocation* objrel = array_getptr(&objsec->relocations, ri);
             Elf32_Rela rela32 = {};
             Elf64_Rela rela64 = {};
-           
-            ELF_SET(&rela, r_offset, rel->code_offset);
+            
+            ELF_SET(&rela, r_offset, objrel->offset);
             int rel_type = 0;
             int symbolIndex = 0;
             // TODO: 64-bit ARM
             // ASSERT(target_arch == BASIN_TARGET_ARCH_x86_64);
-            switch (rel->type) {
-                case RELOCATION_TYPE_FUNCTION: {
+            switch (objrel->type) {
+                case OBJREL_FUNCTION_CALL: {
                     switch (target_arch) {
                         case BASIN_TARGET_ARCH_x86_64: {
                             rel_type = R_X86_64_PC32;
-                            symbolIndex = symbol_index_start_of_functions + rel->function_id;
+                            symbolIndex = objrel->symbolId;
                             ELF_SET(&rela, r_addend, -4);
                         } break;
                         case BASIN_TARGET_ARCH_arm: {
                             // rel_type = R_ARM_ABS32;
                             rel_type = R_ARM_CALL;
-                            symbolIndex = symbol_index_start_of_functions + rel->function_id;
+                            symbolIndex = objrel->symbolId;
                             // ELF_SET(&rela, r_addend, -8);
                             // ELF_SET(&rela, r_addend, -2);
                             // ELF_SET(&rela, r_addend, 0);
@@ -824,19 +846,19 @@ void generate_elf(ObjectContext* context) {
                         default: ASSERT(false);
                     }
                 } break;
-                case RELOCATION_TYPE_DATA_OBJECT: {
+                case OBJREL_DATA_OBJECT: {
                     switch (target_arch) {
                         case BASIN_TARGET_ARCH_x86_64: {
                             rel_type = R_X86_64_PC32; 
-                            symbolIndex = IR_SECTION_TO_SYMBOL_INDEX(rel->section_id);
-                            size_t offsetIntoSection = rel->value_offset;
+                            symbolIndex = objrel->symbolId;
+                            size_t offsetIntoSection = objrel->addend;
                             ELF_SET(&rela, r_addend, offsetIntoSection - 4);
                         } break;
                         case BASIN_TARGET_ARCH_arm: {
                             rel_type = R_ARM_REL32;
                             // rel_type = R_ARM_ABS32;
-                            symbolIndex = IR_SECTION_TO_SYMBOL_INDEX(rel->section_id);
-                            size_t offsetIntoSection = rel->value_offset;
+                            symbolIndex = objrel->symbolId;
+                            size_t offsetIntoSection = objrel->addend;
                             ELF_SET(&rela, r_addend, offsetIntoSection);
                         } break;
                         default: ASSERT(false);
@@ -853,18 +875,6 @@ void generate_elf(ObjectContext* context) {
             fs__write(handle, fileOffset, ELF_PTR(&rela), relocationSize);
             fileOffset += relocationSize;
         }
-    }
-    
-    fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
-
-    // @NOTE We start from i=1 because first section is stack which isn't a real section
-    for (int si = 1; si < atomic_array_size(&context->ir_program->sections); si++) {
-        IRSection* ir_section = atomic_array_getptr(&context->ir_program->sections, si);
-        ElfSection* section = &elfSections[si];
-
-        fs__write(handle, fileOffset, ir_section->data, ir_section->data_len);
-        ELF_SET(&section->sec, sh_offset, fileOffset);
-        fileOffset += ir_section->data_len;
     }
 
 

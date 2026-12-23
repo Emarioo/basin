@@ -4,11 +4,6 @@
 #include "basin/backend/builder.h"
 
 
-
-static inline int arm_get_pc(MachineBuilder* builder) {
-    return builder->function->code_len;
-}
-
 void arm_emit1(MachineBuilder* builder, u8 value);
 void arm_emit2(MachineBuilder* builder, u16 value);
 void arm_emit4(MachineBuilder* builder, u32 value);

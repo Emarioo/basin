@@ -587,48 +587,6 @@ u32 driver_thread_run(DriverThread* thread_driver) {
                     break;
                 }
                 
-                // task->parse_asm.import->ast = ast;
-                
-
-                // if (DUMP_INTERNAL_DATA()) {
-                //     print_ast(ast);
-                // }
-                // fprintf(stderr, "Parse success\n");
-
-                // Task newTask = {};
-                // newTask.kind = TASK_TYPE_CHECK;
-                // newTask.compilation = task->compilation;
-                // newTask.type_check.import = task->parse.import;
-                
-                // Task* pTask = driver_create_task(driver, &newTask);
-                // for (int i = 0; i < array_size(&ast->tasks); i++) {
-                //     Task* dep = array_get(&ast->tasks, i);
-                //     driver_add_task_dependency(driver, pTask, dep);
-
-                //     {
-                //         thread__lock_mutex(&driver->tasks_mutex);
-
-                //         TaskItem* next = task->tasksBlockedByMe;
-                //         while (next) {
-                //             atomic_fetch_add(&next->current->remainingDependencies, 1);
-                            
-                //             // printf("DEP %s -> %s\n", next->current->parse.import->path.ptr, dep->parse.import->path.ptr);
-
-                //             TaskItem* item = mem__alloc(sizeof(TaskItem));
-                //             *item = (TaskItem){};
-
-                //             item->current = next->current;
-                //             item->next = dep->tasksBlockedByMe;
-                //             dep->tasksBlockedByMe = item;
-
-                //             next = next->next;
-                //         }
-
-                //         thread__unlock_mutex(&driver->tasks_mutex);
-                //     }
-                // }
-
-                // driver_mark_task_ready(driver, pTask, false);
             } break;
 
             default: {

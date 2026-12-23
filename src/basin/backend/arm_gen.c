@@ -25,35 +25,32 @@ static void reserve_bytes(MachineBuilder* builder) {
 
 void arm_emit1(MachineBuilder* builder, u8 value) {
     EMIT_PRELUDE()
-    builder->function->code[builder->function->code_len++] = value;
+    builder_emit1(builder, value);
 }
 void arm_emit2(MachineBuilder* builder, u16 value) {
     EMIT_PRELUDE()
-    *(u16*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 2;
+    builder_emit2(builder, value);
 }
 void arm_emit4(MachineBuilder* builder, u32 value) {
     EMIT_PRELUDE()
-    *(u32*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 4;
+    builder_emit4(builder, value);
 }
 void arm_emit8(MachineBuilder* builder, u64 value) {
     EMIT_PRELUDE()
-    *(u64*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 8;
+    builder_emit8(builder, value);
 }
 
 
 void arm_set_imm24(MachineBuilder* builder, int index, int imm) {
     // @TODO: Make sure immediate fits within 24 bits
-    builder->function->code[index+0] = imm & 0xFF;
-    builder->function->code[index+1] = (imm>>8) & 0xFF;
-    builder->function->code[index+2] = (imm>>16) & 0xFF;
+    builder->buffer[index+0] = imm & 0xFF;
+    builder->buffer[index+1] = (imm>>8) & 0xFF;
+    builder->buffer[index+2] = (imm>>16) & 0xFF;
 }
 void arm_set_imm12(MachineBuilder* builder, int index, int imm) {
     // @TODO: Make sure immediate fits within 12 bits
-    builder->function->code[index+0] = imm & 0xFF;
-    builder->function->code[index+1] = ((imm>>8) & 0xF) | (builder->function->code[index+1] & 0xF0);
+    builder->buffer[index+0] = imm & 0xFF;
+    builder->buffer[index+1] = ((imm>>8) & 0xF) | (builder->buffer[index+1] & 0xF0);
 }
 // int alloc_register(BCRegister reg) {
 //     if(reg == BC_REG_LOCALS)
@@ -472,7 +469,7 @@ void arm_emit_ldr(MachineBuilder* builder, int rt, int rn, i16 imm16) {
 }
 
 void arm_emit_ldr_pc(MachineBuilder* builder, int rt, u32* fixup_address) {
-    *fixup_address = builder->function->code_len;
+    *fixup_address = builder_buffer_size(builder);
     arm_emit_ldr(builder, rt, ARM_REG_PC, 0);
 }
 
@@ -612,7 +609,7 @@ void arm_emit_bl_rel(MachineBuilder* builder, u32* fixup_address) {
     //   For REL_ARM_ABS32 we want zero here (eabi freestanding).
     arm_emit_bl(builder, -2);
     // arm_emit_bl(builder, -8);
-    *fixup_address = builder->function->code_len - 4;
+    *fixup_address = builder_buffer_size(builder) - 4;
 }
 void arm_emit_blx(MachineBuilder* builder, int rm) {
     // https://developer.arm.com/documentation/ddi0406/c/Application-Level-Architecture/Instruction-Details/Alphabetical-list-of-instructions/BLX--register-

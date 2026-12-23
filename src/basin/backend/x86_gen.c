@@ -13,21 +13,6 @@
 #define REXW_IF_64_BIT_ARCH (builder->pointer_size==8 ? PREFIX_REXW : 0)
 
 
-static void emit1(MachineBuilder* builder, u8 value) {
-    builder->function->code[builder->function->code_len++] = value;
-}
-static void emit2(MachineBuilder* builder, u16 value) {
-    *(u16*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 2;
-}
-static void emit4(MachineBuilder* builder, u32 value) {
-    *(u32*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 4;
-}
-static void emit8(MachineBuilder* builder, u64 value) {
-    *(u64*)&builder->function->code[builder->function->code_len] = value;
-    builder->function->code_len += 8;
-}
 
 static void maybe_emit_prefix(MachineBuilder* builder, u8 inherit_prefix, int reg, int rm) {
     u8 prefix = inherit_prefix;
@@ -38,7 +23,7 @@ static void maybe_emit_prefix(MachineBuilder* builder, u8 inherit_prefix, int re
         prefix |= PREFIX_REXB;
     }
     if (prefix != 0) {
-        emit1(builder, prefix);
+        builder_emit1(builder, prefix);
     }
 }
 
@@ -55,8 +40,8 @@ void emit_modrm_sib(MachineBuilder* builder, u8 mod, int reg, u8 scale, u8 index
     ASSERT((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
     ASSERT((scale & ~3) == 0 && (index & ~7) == 0 && (base_reg & ~7) == 0);
 
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-    emit1(builder, (u8)(base_reg | (index << (u8)3) | (scale << (u8)6)));
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit1(builder, (u8)(base_reg | (index << (u8)3) | (scale << (u8)6)));
 }
 
 static void emit_modrm(MachineBuilder* builder, u8 mod, int _reg, int _rm) {
@@ -76,8 +61,8 @@ static void emit_modrm(MachineBuilder* builder, u8 mod, int _reg, int _rm) {
         ASSERT(("mov reg, [bp] is a bug", false));
         // }
         mod = MODE_DEREF_DISP8;
-        emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-        emit1(builder, (u8)0);
+        builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+        builder_emit1(builder, (u8)0);
         return;
     }
     ASSERT((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
@@ -88,7 +73,7 @@ static void emit_modrm(MachineBuilder* builder, u8 mod, int _reg, int _rm) {
     // intel x64 manual about 32 bit addressing for more details
     ASSERT(("Use addModRM_disp32 instead", !(mod == 0b00 && rm == 0b101)));
     // ASSERT(("Use addModRM_disp32 instead",(mod!=0b10)));
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
 }
 
 // static void emit_modrm_sib(MachineBuilder* builder, u8 mod, int _reg, u8 scale, u8 index, int _base) {
@@ -104,8 +89,8 @@ static void emit_modrm(MachineBuilder* builder, u8 mod, int _reg, int _rm) {
 //     Assert((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
 //     Assert((scale & ~3) == 0 && (index & ~7) == 0 && (base & ~7) == 0);
 
-//     emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-//     emit1(builder, (u8)(base | (index << (u8)3) | (scale << (u8)6)));
+//     builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+//     builder_emit1(builder, (u8)(base | (index << (u8)3) | (scale << (u8)6)));
 // }
 
 void emit_modrm_sib_slash(MachineBuilder* builder, u8 mod, u8 reg, u8 scale, u8 index, int _base) {
@@ -120,8 +105,8 @@ void emit_modrm_sib_slash(MachineBuilder* builder, u8 mod, u8 reg, u8 scale, u8 
     ASSERT((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
     ASSERT((scale & ~3) == 0 && (index & ~7) == 0 && (base & ~7) == 0);
 
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-    emit1(builder, (u8)(base | (index << (u8)3) | (scale << (u8)6)));
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit1(builder, (u8)(base | (index << (u8)3) | (scale << (u8)6)));
 }
 
 static void emit_modrm_slash(MachineBuilder* builder, u8 mod, int reg, int _rm) {
@@ -139,7 +124,7 @@ static void emit_modrm_slash(MachineBuilder* builder, u8 mod, int reg, int _rm) 
     // addressing for more details
     ASSERT(("Use addModRM_disp32 instead", !(mod == 0b00 && rm == 0b101)));
     // Assert(("Use addModRM_disp32 instead",(mod!=0b10)));
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
 }
 
 static void emit_modrm_rip32(MachineBuilder* builder, int _reg, u32 disp32) {
@@ -147,16 +132,16 @@ static void emit_modrm_rip32(MachineBuilder* builder, int _reg, u32 disp32) {
     u8 mod = 0b00;
     u8 rm = 0b101;
     ASSERT((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-    emit4(builder, disp32);
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit4(builder, disp32);
 }
 static void emit_modrm_rip32_slash(MachineBuilder* builder, u8 _reg, u32 disp32) {
     u8 reg = _reg;
     u8 mod = 0b00;
     u8 rm = 0b101;
     ASSERT((mod & ~3) == 0 && (reg & ~7) == 0 && (rm & ~7) == 0);
-    emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
-    emit4(builder, disp32);
+    builder_emit1(builder, (u8)(rm | (reg << (u8)3) | (mod << (u8)6)));
+    builder_emit4(builder, disp32);
 }
 
 
@@ -165,28 +150,28 @@ void x86_emit_push(MachineBuilder* builder, int reg) {
 
     // No need to add REXW to push
     maybe_emit_prefix(builder, 0, reg, 0);
-    emit1(builder, OPCODE_PUSH_REG_RD | CLAMP_EXT_REG(reg));
+    builder_emit1(builder, OPCODE_PUSH_REG_RD | CLAMP_EXT_REG(reg));
 }
 void x86_emit_pop(MachineBuilder* builder, int reg) {
     EMIT_PRELUDE()
 
     // No need to add REXW to pop
     maybe_emit_prefix(builder, 0, reg, 0);
-    emit1(builder, OPCODE_POP_REG_RD | CLAMP_EXT_REG(reg));
+    builder_emit1(builder, OPCODE_POP_REG_RD | CLAMP_EXT_REG(reg));
 }
 
 void x86_emit_add(MachineBuilder* builder, int dst_reg, int input_reg) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, input_reg);
-    emit1(builder, OPCODE_ADD_REG_RM);
+    builder_emit1(builder, OPCODE_ADD_REG_RM);
     emit_modrm(builder, MODE_REG, CLAMP_EXT_REG(dst_reg), CLAMP_EXT_REG(input_reg));
 }
 void x86_emit_sub(MachineBuilder* builder, int dst_reg, int input_reg) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, input_reg);
-    emit1(builder, OPCODE_SUB_REG_RM);
+    builder_emit1(builder, OPCODE_SUB_REG_RM);
     emit_modrm(builder, MODE_REG, CLAMP_EXT_REG(dst_reg), CLAMP_EXT_REG(input_reg));
 }
 
@@ -194,7 +179,7 @@ void x86_emit_imul(MachineBuilder* builder, int dst_reg, int input_reg) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, input_reg);
-    emit2(builder, OPCODE_2_IMUL_REG_RM);
+    builder_emit2(builder, OPCODE_2_IMUL_REG_RM);
     emit_modrm(builder, MODE_REG, CLAMP_EXT_REG(dst_reg), CLAMP_EXT_REG(input_reg));
 }
 
@@ -205,7 +190,7 @@ void x86_emit_idiv(MachineBuilder* builder, int dst_reg, int input_reg) {
     ASSERT(dst_reg == X64_REG_A);
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, input_reg);
-    emit1(builder, OPCODE_IDIV_A_RM_SLASH_7);
+    builder_emit1(builder, OPCODE_IDIV_A_RM_SLASH_7);
     emit_modrm_slash(builder, MODE_REG, 7, CLAMP_EXT_REG(input_reg));
 }
 
@@ -216,7 +201,7 @@ void x86_emit_cdq(MachineBuilder* builder, int dst_reg, int input_reg) {
     ASSERT(input_reg == X64_REG_A);
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, 0);
-    emit1(builder, OPCODE_CDQ);
+    builder_emit1(builder, OPCODE_CDQ);
 }
 
 void x86_emit_add_imm(MachineBuilder* builder, int reg, int immediate) {
@@ -224,9 +209,9 @@ void x86_emit_add_imm(MachineBuilder* builder, int reg, int immediate) {
 
     // @TODO If immediate fits in 8 bits then don't use 32 bit immediate
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, reg);
-    emit1(builder, OPCODE_ADD_RM_IMM_SLASH_0);
+    builder_emit1(builder, OPCODE_ADD_RM_IMM_SLASH_0);
     emit_modrm_slash(builder, MODE_REG, 0, CLAMP_EXT_REG(reg));
-    emit4(builder, immediate);
+    builder_emit4(builder, immediate);
 }
 
 void x86_emit_sub_imm(MachineBuilder* builder, int reg, int immediate) {
@@ -234,9 +219,9 @@ void x86_emit_sub_imm(MachineBuilder* builder, int reg, int immediate) {
 
     // @TODO If immediate fits in 8 bits then don't use 32 bit immediate
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, reg);
-    emit1(builder, OPCODE_SUB_RM_IMM_SLASH_5);
+    builder_emit1(builder, OPCODE_SUB_RM_IMM_SLASH_5);
     emit_modrm_slash(builder, MODE_REG, 5, CLAMP_EXT_REG(reg));
-    emit4(builder, immediate);
+    builder_emit4(builder, immediate);
 }
 
 void x86_emit_load(MachineBuilder* builder, int dst_reg, int mem_reg, int displacement) {
@@ -244,7 +229,7 @@ void x86_emit_load(MachineBuilder* builder, int dst_reg, int mem_reg, int displa
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, mem_reg);
 
-    emit1(builder, OPCODE_MOV_REG_RM);
+    builder_emit1(builder, OPCODE_MOV_REG_RM);
     
     u8 mode = MODE_DEREF_DISP32;
     if (displacement == 0) {
@@ -256,9 +241,9 @@ void x86_emit_load(MachineBuilder* builder, int dst_reg, int mem_reg, int displa
     if (mode == MODE_DEREF) {
 
     } else if (mode == MODE_DEREF_DISP8)
-        emit1(builder, (u8)(i8)displacement);
+        builder_emit1(builder, (u8)(i8)displacement);
     else
-        emit4(builder, (u32)(i32)displacement);
+        builder_emit4(builder, (u32)(i32)displacement);
 }
 
 void x86_emit_store(MachineBuilder* builder, int src_reg, int mem_reg, int displacement) {
@@ -266,7 +251,7 @@ void x86_emit_store(MachineBuilder* builder, int src_reg, int mem_reg, int displ
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, src_reg, mem_reg);
 
-    emit1(builder, OPCODE_MOV_RM_REG);
+    builder_emit1(builder, OPCODE_MOV_RM_REG);
     
     u8 mode = MODE_DEREF_DISP32;
     if (displacement == 0) {
@@ -278,9 +263,9 @@ void x86_emit_store(MachineBuilder* builder, int src_reg, int mem_reg, int displ
     if (mode == MODE_DEREF) {
 
     } else if (mode == MODE_DEREF_DISP8)
-        emit1(builder, (u8)(i8)displacement);
+        builder_emit1(builder, (u8)(i8)displacement);
     else
-        emit4(builder, (u32)(i32)displacement);
+        builder_emit4(builder, (u32)(i32)displacement);
 }
 
 void x86_emit_mov(MachineBuilder* builder, int dst_reg, int src_reg, X86ModeFlags flags) {
@@ -295,7 +280,7 @@ void x86_emit_mov(MachineBuilder* builder, int dst_reg, int src_reg, X86ModeFlag
     } else if (regSize == X86_REG_SIZE_1) {
         opcode = OPCODE_MOV_REG8_RM8;
     } else if (regSize == X86_REG_SIZE_2) {
-        emit1(builder, PREFIX_16BIT);
+        builder_emit1(builder, PREFIX_16BIT);
     } else if (regSize == X86_REG_SIZE_4) {
         // default values are good.
     } else {
@@ -303,7 +288,7 @@ void x86_emit_mov(MachineBuilder* builder, int dst_reg, int src_reg, X86ModeFlag
     }
     maybe_emit_prefix(builder, extra_flags, dst_reg, src_reg);
 
-    emit1(builder, opcode);
+    builder_emit1(builder, opcode);
     emit_modrm(builder, MODE_REG, CLAMP_EXT_REG(dst_reg), CLAMP_EXT_REG(src_reg));
 }
 
@@ -311,7 +296,7 @@ void x86_emit_lea(MachineBuilder* builder, int dst_reg, int mem_reg, int displac
     EMIT_PRELUDE()
     
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, mem_reg);
-    emit1(builder, OPCODE_LEA_REG_M);
+    builder_emit1(builder, OPCODE_LEA_REG_M);
 
     u8 mode = MODE_DEREF_DISP32;
     // MODE_DEREF and BP is not allowed, we must have some displacement.
@@ -324,18 +309,18 @@ void x86_emit_lea(MachineBuilder* builder, int dst_reg, int mem_reg, int displac
     if (mode == MODE_DEREF) {
 
     } else if (mode == MODE_DEREF_DISP8)
-        emit1(builder, (u8)(i8)displacement);
+        builder_emit1(builder, (u8)(i8)displacement);
     else
-        emit4(builder, (u32)(i32)displacement);
+        builder_emit4(builder, (u32)(i32)displacement);
 }
 
 void x86_emit_lea_rip(MachineBuilder* builder, int dst_reg, u32* out_fixup_address) {
     EMIT_PRELUDE()
     
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, 0);
-    emit1(builder, OPCODE_LEA_REG_M);
+    builder_emit1(builder, OPCODE_LEA_REG_M);
     emit_modrm_rip32(builder, CLAMP_EXT_REG(dst_reg), 0);
-    *out_fixup_address = builder->function->code_len - 4;
+    *out_fixup_address = builder_buffer_size(builder) - 4;
 }
 
 
@@ -343,62 +328,62 @@ void x86_emit_lea_rip(MachineBuilder* builder, int dst_reg, u32* out_fixup_addre
 //     EMIT_PRELUDE()
 
 //     maybe_emit_prefix(builder, 0, dst_reg, 0);
-//     emit1(builder, (u8)(OPCODE_MOV_REG8_IMM_RD | CLAMP_EXT_REG(dst_reg)));
-//     emit4(builder, (u32)immediate);
+//     builder_emit1(builder, (u8)(OPCODE_MOV_REG8_IMM_RD | CLAMP_EXT_REG(dst_reg)));
+//     builder_emit4(builder, (u32)immediate);
 // }
 
 void x86_emit_imm32_zeroext(MachineBuilder* builder, int dst_reg, u32 immediate) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, dst_reg, 0);
-    emit1(builder, (u8)(OPCODE_MOV_REG_IMM_RD | CLAMP_EXT_REG(dst_reg)));
-    emit4(builder, (u32)immediate);
+    builder_emit1(builder, (u8)(OPCODE_MOV_REG_IMM_RD | CLAMP_EXT_REG(dst_reg)));
+    builder_emit4(builder, (u32)immediate);
 }
 
 void x86_emit_imm32_signext(MachineBuilder* builder, int dst_reg, u32 immediate) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, dst_reg);
-    emit1(builder, (u8)(OPCODE_MOV_RM_IMM32_SLASH_0));
+    builder_emit1(builder, (u8)(OPCODE_MOV_RM_IMM32_SLASH_0));
     emit_modrm_slash(builder, MODE_REG, 0, CLAMP_EXT_REG(dst_reg));
-    emit4(builder, immediate);
+    builder_emit4(builder, immediate);
 }
 void x86_emit_imm64(MachineBuilder* builder, int dst_reg, u64 immediate) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, PREFIX_REXW, dst_reg, 0);
-    emit1(builder, (u8)(OPCODE_MOV_REG_IMM_RD | CLAMP_EXT_REG(dst_reg)));
-    emit8(builder, immediate);
+    builder_emit1(builder, (u8)(OPCODE_MOV_REG_IMM_RD | CLAMP_EXT_REG(dst_reg)));
+    builder_emit8(builder, immediate);
 }
 
 void x86_emit_ret(MachineBuilder* builder) {
     EMIT_PRELUDE()
 
-    emit1(builder, OPCODE_RET);
+    builder_emit1(builder, OPCODE_RET);
 }
 
 
 void x86_emit_call_rel(MachineBuilder* builder, u32* out_fixup_address) {
     EMIT_PRELUDE()
 
-    emit1(builder, OPCODE_CALL_IMM);
-    emit4(builder, 0);
-    *out_fixup_address = builder->function->code_len - 4;
+    builder_emit1(builder, OPCODE_CALL_IMM);
+    builder_emit4(builder, 0);
+    *out_fixup_address = builder_buffer_size(builder) - 4;
 }
 
 void x86_emit_call_rip(MachineBuilder* builder, u32* out_fixup_address) {
     EMIT_PRELUDE()
 
-    emit1(builder, OPCODE_CALL_RM_SLASH_2);
+    builder_emit1(builder, OPCODE_CALL_RM_SLASH_2);
     emit_modrm_rip32_slash(builder, 2, 0);
-    *out_fixup_address = builder->function->code_len - 4;
+    *out_fixup_address = builder_buffer_size(builder) - 4;
 }
 
 void x86_emit_call_reg(MachineBuilder* builder, int reg) {
     EMIT_PRELUDE()
 
     maybe_emit_prefix(builder, REXW_IF_64_BIT_ARCH, 0, reg);
-    emit1(builder, OPCODE_CALL_RM_SLASH_2);
+    builder_emit1(builder, OPCODE_CALL_RM_SLASH_2);
     emit_modrm_slash(builder, MODE_REG, 2, reg);
 }
 

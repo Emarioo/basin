@@ -38,6 +38,7 @@ typedef struct IRProgram IRProgram;
 typedef struct IRSection IRSection;
 typedef u8 IRSectionID;
 typedef u32 IRFunction_id;
+typedef struct ObjectFile ObjectFile;
 
 
 
@@ -65,8 +66,8 @@ typedef struct {
     IRFunction_id function_id;
     
     u8* code;
-    int code_len;
-    int code_max;
+    u32 code_len;
+    u32 code_max;
 
     Array_MachineRelocation relocations;
 
@@ -141,6 +142,8 @@ typedef struct Compilation {
     IRSectionID sectionid_bss;
 
     MachineProgram* machine_program;
+
+    ObjectFile*  objectFile;
     
     TypeTree*    typeTree;
     Array_string import_dirs;
