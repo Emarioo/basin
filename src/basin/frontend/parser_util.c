@@ -147,6 +147,10 @@ bool compute_source_info(Import* import, SourceLocation location, int* out_line,
             + (column-1) + 1 + 1; // amount of spaces + arrow + newline
         out_code->max = out_code->len;
         out_code->ptr = mem__alloc(out_code->max + 1); // +1 for null character
+        // @TODO If we parse strange characters or bytes then
+        //   those characters will be nothing when printed.
+        //   (not even whitespace). We should convert them
+        //   to \0 and \x15 with perhaps gray ANSI coloring.
         memcpy(out_code->ptr, code, len);
         out_code->ptr[len] = '\n';
         out_code->ptr[out_code->len] = '\0';

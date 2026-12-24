@@ -71,12 +71,12 @@ typedef struct TargetConfiguration {
 
 TargetConfiguration targetConfigurations[] = {
     {
+        // This assumes we are on x86_64 computer. On an arm linux machine we would need something like gcc-x86_64
         .name = "x86_64",
         .basin_flags = "--march x86_64",
         .compiler_flags = "",
-        .compiler = "gcc", // this assumes we are on x86_64 computer. On an arm linux machine we would need something like gcc-x86_64
+        .compiler = "gcc",
         .runner = NULL, // assume target can be run on host.
-        // .runner = "qemu-x86_64",
     },
     {
         .name = "arm",
@@ -86,6 +86,15 @@ TargetConfiguration targetConfigurations[] = {
         .runner = "qemu-arm",
         .runner_flags = "-L /usr/arm-linux-gnueabihf",
     },
+    {
+        .name = "arm-nixos",
+        .basin_flags = "--march arm",
+        .compiler_flags = "-marm", // tell compiler to not use thumb encodings
+        .compiler = "armv7l-unknown-linux-gnueabihf-gcc", // We would have one on Linux and a different one on Windows and for ELOS we might use TCC or chibic (if they support ARM?), on Ubuntu we can use arm-linux-gnueabihf but on NixOS we have armv7l-unknown... instead. SO we provide a list of compilers and check if they exist. Alternatively provide compilers with a table for each OS?
+        .runner = "qemu-arm",
+        .runner_flags = "-L /usr/arm-linux-gnueabihf",
+    },
+    
 };
 
 typedef struct {

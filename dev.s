@@ -2,7 +2,7 @@
 .section .data
 
 data:
-    .byte  99
+    .byte  0x41
 
 .section .text
 

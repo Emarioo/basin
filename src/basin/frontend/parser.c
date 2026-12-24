@@ -122,8 +122,8 @@ Result parse_import(Compilation* compilation, Import* import, AST** out_ast) {
     context->compilation = compilation;
     context->driver = compilation->driver;
     context->ast = ast;
+    init_parser_util(&context->parserUtil, compilation, import);
 
-    context->parserUtil.head = 0;
     int res = setjmp(context->parserUtil.jump_state);
 
     if (res == 0) {

@@ -7,9 +7,17 @@
 #include "basin/backend/objfile.h"
 
 
+typedef struct {
+    string name;
+    int    offset;
+} Relocation;
+
+DEF_ARRAY(Relocation)
+
 
 typedef struct Section Section;
 struct Section {
+    int index;
     string   name;
     string   flags;
 
@@ -17,21 +25,19 @@ struct Section {
     u32 data_len;
     u32 data_max;
 
-    // MachineFunction machineFunction;
-    
-    // int     objects_len;
-    // int     objects_max;
-    // Object* objects;
-    
-    // int     labels_len;
-    // int     labels_max;
-    // Label*  labels;
-
-    // uint64_t estimatedAddress_low; // relative to section
-    // uint64_t estimatedAddress_high;
+    Array_Relocation relocations;
 };
 
 DEF_ARRAY(Section)
+
+typedef struct {
+    string name;
+    int    sectionIndex;
+    int    sectionOffset;
+    bool   declaredGlobal;
+} Label;
+
+DEF_ARRAY(Label)
 
 typedef struct {
     Compilation* compilation;
@@ -47,6 +53,7 @@ typedef struct {
 
     Section* currentSection;
     Array_Section sections;
+    Array_Label   labels;
 
     MachineBuilder builder;
     
@@ -111,6 +118,7 @@ typedef struct {
 void parse_content(AssemblerContext* context);
 void prepare_object_data(AssemblerContext* context);
 void parse_instruction(AssemblerContext* context, cstring symbol, SourceLocation symbol_loc);
+Label* find_label(AssemblerContext* context, cstring symbol, int* index);
 
 Result parse_assembly_import(Compilation* compilation, Import* import) {
     TracyCZone(zone, 1);
@@ -185,32 +193,90 @@ Result parse_assembly_import(Compilation* compilation, Import* import) {
 }
 
 void prepare_object_data(AssemblerContext* context) {
-    ObjectFile* obj = HEAP_ALLOC_OBJECT(ObjectFile);
-    *obj = (ObjectFile){};
+    ObjectFile* objfile = HEAP_ALLOC_OBJECT(ObjectFile);
+    *objfile = (ObjectFile){};
+
+    int symbolIndex_sections = objfile->symbols.len;
 
     for (int i=0;i<context->sections.len;i++) {
         Section* sec = &context->sections.ptr[i];
-        array_push(&obj->sections, (ObjectSection*)NULL);
-        ObjectSection* objsec = array_getptr(&obj->sections, obj->sections.len-1);
+        array_push(&objfile->sections, (ObjectSection*)NULL);
+        ObjectSection* objsec = array_getptr(&objfile->sections, objfile->sections.len-1);
+        int sectionIndex = objfile->sections.len-1;
         objsec->name = sec->name;
         objsec->data = sec->data;
         objsec->data_len = sec->data_len;
         objsec->data_max = sec->data_max;
-        for (int ci=0;ci<(int)sec->flags.len;ci++) {
-            char chr = sec->flags.ptr[ci];
-            if (chr == 'a') {
-                objsec->flags |= OBJSEC_ALLOCATED;
-            } else if (chr == 'w') {
-                objsec->flags |= OBJSEC_WRITEABLE;
-            } else if (chr == 'x') {
-                objsec->flags |= OBJSEC_EXECUTABLE;
+        if (sec->flags.len == 0) {
+            if (string_equal_cstr(cstr(objsec->name), ".text")) {
+                objsec->flags = OBJSEC_INITIALIZED | OBJSEC_EXECUTABLE;
+            } else if (string_equal_cstr(cstr(objsec->name), ".bss")) {
+                objsec->flags = OBJSEC_WRITEABLE;
+            } else if (string_equal_cstr(cstr(objsec->name), ".rodata")) {
+                objsec->flags = OBJSEC_INITIALIZED;
+            } else {
+                objsec->flags = OBJSEC_INITIALIZED | OBJSEC_WRITEABLE;
+            }
+        } else {
+            for (int ci=0;ci<(int)sec->flags.len;ci++) {
+                char chr = sec->flags.ptr[ci];
+                if (chr == 'a') {
+                    objsec->flags |= OBJSEC_INITIALIZED;
+                } else if (chr == 'w') {
+                    objsec->flags |= OBJSEC_WRITEABLE;
+                } else if (chr == 'x') {
+                    objsec->flags |= OBJSEC_EXECUTABLE;
+                }
             }
         }
-        // objsec->relocations = ;
+
+        array_push(&objfile->symbols, (ObjectSymbol*)NULL);
+        ObjectSymbol* objsym = &objfile->symbols.ptr[objfile->symbols.len-1];
+        objsym->name = string_clone_cstr(cstr(sec->name));
+        objsym->type = SYMBOL_SECTION;
+        objsym->sectionId = sectionIndex;
     }
 
+    int symbolIndex_labels = objfile->symbols.len;
+
+    for (int i = 0; i < context->labels.len;i++) {
+        Label* label = &context->labels.ptr[i];
+
+        array_push(&objfile->symbols, (ObjectSymbol*)NULL);
+        ObjectSymbol* objsym = &objfile->symbols.ptr[objfile->symbols.len-1];
+        objsym->name = string_clone_cstr(cstr(label->name));
+        objsym->type = SYMBOL_PUBLIC_FUNCTION; // @TODO It's not always function.
+        objsym->sectionId = label->sectionIndex;
+        objsym->sectionOffset = label->sectionOffset;
+    }
+
+    for (int i=0;i<context->sections.len;i++) {
+        Section* sec = &context->sections.ptr[i];
+        ObjectSection* objsec = array_getptr(&objfile->sections, i);
+
+        for (int ri=0;ri<sec->relocations.len;ri++) {
+            Relocation* rel = &sec->relocations.ptr[ri];
+
+            array_push(&objsec->relocations, (ObjectRelocation*)NULL);
+            ObjectRelocation* objrel = &objsec->relocations.ptr[objsec->relocations.len-1];
+
+            int index;
+            Label* label = find_label(context, cstr(rel->name), &index);
+
+            if (!label) {
+                printf("WARNING: Undefined symbol %s\n", rel->name.ptr);
+            } else {
+                objrel->symbolId = symbolIndex_labels + index;
+                objrel->offset = rel->offset;
+                objrel->addend = 0;
+                objrel->type = OBJREL_FUNCTION_CALL; // @TODO Not always function.
+            }
+        }
+    }
+
+
     // @TODO Handle error
-    context->compilation->objectFile = obj;
+    context->compilation->objectFile = objfile;
 }
 
 
@@ -232,13 +298,13 @@ void select_section(AssemblerContext* context, cstring name, cstring flags, Sour
         if (string_equal(cstr(sec->name), name)) {
             foundSection = sec;
             break;
-
         }
     }
 
     if (!foundSection) {
         array_push(&context->sections, (Section*)NULL);
         foundSection = &context->sections.ptr[context->sections.len-1];
+        foundSection->index = context->sections.len-1;
         foundSection->name = string_clone_cstr(name);
         foundSection->flags = string_clone_cstr(flags);
     } else {
@@ -263,11 +329,27 @@ void select_section(AssemblerContext* context, cstring name, cstring flags, Sour
         context->currentSection->data_max);
 }
 
+Label* find_label(AssemblerContext* context, cstring symbol, int* index) {
+    // @TODO Hash map.
+    for (int i = 0; i < context->labels.len; i++) {
+        Label* label = &context->labels.ptr[i];
+        if (string_equal(cstr(label->name), symbol)) {
+            if (index) {
+                *index = i;
+            }
+            return label;
+        }
+    }
+    return NULL;
+}
+
 void parse_content(AssemblerContext* context) {
 
     PROFILE_START();
 
     printf("PARSING CONTENT\n");
+
+    // @TODO #include with preprocessor.
 
     // @TODO Parse .intel_syntax noprefix
 
@@ -313,6 +395,12 @@ void parse_content(AssemblerContext* context) {
             }
 
             skip_non_newline_space();
+
+            array_push(&context->labels, (Label*)NULL);
+            Label* label = &context->labels.ptr[context->labels.len-1];
+            label->name = string_clone_cstr(symbol);
+            label->sectionIndex = context->currentSection->index;
+            label->sectionOffset = builder_buffer_size(&context->builder);
 
             // A label
             printf("LABEL %.*s\n", (int)symbol.len, symbol.ptr);
@@ -384,6 +472,17 @@ void parse_content(AssemblerContext* context) {
                 } else if (string_equal_cstr(symbol, ".global") || string_equal_cstr(symbol, ".globl")) {
                     
                     // @TODO Parse strings separated by commas
+
+                    skip_non_newline_space();
+
+                    cstring symbol = match_symbol();
+
+                    Label* label = find_label(context, symbol, NULL);
+                    if (!label) {
+                        printf("WARNING: .global did not find label %.*s\n", (int)symbol.len, symbol.ptr);
+                    } else {
+                        label->declaredGlobal = true;
+                    }
 
                     printf("GOBAL\n");
 
@@ -506,8 +605,47 @@ void parse_content(AssemblerContext* context) {
 
 bool get_register_info(cstring regname, int* regnum, int* regsize) {
     *regsize = 0;
+    *regnum = 0;
 
-    // @TODO Optimize
+
+    const int BITMASK_FIRST_LETTER =
+        (1u << ('a' - 'a')) |
+        (1u << ('b' - 'a')) |
+        (1u << ('c' - 'a')) |
+        (1u << ('d' - 'a')) |
+        (1u << ('e' - 'a')) |
+        (1u << ('r' - 'a')) |
+        (1u << ('s' - 'a'));
+
+    const int BITMASK_SECOND_LETTER =
+        (1u << ('a' - 'a')) |
+        (1u << ('b' - 'a')) |
+        (1u << ('c' - 'a')) |
+        (1u << ('d' - 'a')) |
+        (1u << ('i' - 'a')) |
+        (1u << ('l' - 'a')) |
+        (1u << ('p' - 'a')) |
+        (1u << ('s' - 'a'));
+
+    // These reduce lookup cost on most failures
+    if (regname.ptr[0] < 'a' || regname.ptr[0] > 'z' || regname.len < 2 || regname.len > 3) {
+        return false;
+    }
+    if (0 == ( (1 << (regname.ptr[0] - 'a')) & BITMASK_FIRST_LETTER )) {
+        return false;
+    }
+    if (0 == ( (1 << (regname.ptr[1] - 'a')) & BITMASK_SECOND_LETTER )) {
+        return false;
+    }
+
+    // @TODO Do we need further optimizations?
+    //   How good is optimization above?
+    //   Does second bitmask help?
+    //
+    //   A suggestion is to extract 3 bytes (if available) into an integer.
+    //   Then compare integer with with int-ified strings.
+    //   We can construct a sorted list of int-ified register names.
+    //   key_regname = (int)regname.ptr[0] | ((int)regname.ptr[1] << 8) | ((int)regname.ptr[2] << 16);
 
     if (string_equal_cstr(regname, "al")) {
         *regsize = 1;
@@ -662,8 +800,13 @@ void parse_instruction(AssemblerContext* context, cstring symbol, SourceLocation
                     matched = try_match_symbol(&operand_symbol);
                     if (matched) {
                         printf("MEMOPERAND %.*s\n", (int)operand_symbol.len, operand_symbol.ptr);
+                        // @TODO Out of bounds when parsing MANY operands (which isn't allowed but error is handled elsewhere, should be, isn't currently)
+                        //    BUT we need to assert operands length or do error.
+                        Operand* operand = &instruction.operands[instruction.operands_len++];
+                        operand->label = string_clone_cstr(operand_symbol);
+                        operand->form = OPERAND_LABEL;
                     } else {
-                        // hmm
+                        printf("MEMOPERAND not symbol though\n");
                     }
 
                     skip_non_newline_space();
@@ -685,11 +828,25 @@ void parse_instruction(AssemblerContext* context, cstring symbol, SourceLocation
 
         }
 
+        // @TODO This approach will be very verbose. Handling every mnemonic like this.
+        //    Also slow. We want a lookup table for mnemonics.
+        //    Then special case for jcc variations.
+
         if (string_equal_cstr(instruction.mnemonic, "mov")) {
 
             X86ModeFlags regFlags = X86_REG_SIZE_TO_FLAGS(registerSize);
 
-            x86_emit_mov(builder, instruction.operands[0].regnum, instruction.operands[1].regnum, regFlags);
+            if (instruction.operands[1].form == OPERAND_LABEL) {
+                u32 fixup;
+                x86_emit_load_rip(builder, instruction.operands[0].regnum, &fixup, regFlags);
+
+                array_push(&context->currentSection->relocations, (Relocation*)NULL);
+                Relocation* rel = array_getptr(&context->currentSection->relocations, context->currentSection->relocations.len-1);
+                rel->name = instruction.operands[1].label;
+                rel->offset = fixup;
+            } else {
+                x86_emit_mov(builder, instruction.operands[0].regnum, instruction.operands[1].regnum, regFlags);
+            }
             
         } else if (string_equal_cstr(instruction.mnemonic, "ret")) {
             

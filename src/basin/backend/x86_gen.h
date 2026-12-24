@@ -30,14 +30,17 @@ void x86_emit_cdq(MachineBuilder* builder, int dst_reg, int input_reg);
 void x86_emit_add_imm(MachineBuilder* builder, int reg, int immediate);
 void x86_emit_sub_imm(MachineBuilder* builder, int reg, int immediate);
 
+void x86_emit_load_rip(MachineBuilder* builder, int dst_reg, u32* out_fixup_address, X86ModeFlags flags);
 void x86_emit_load(MachineBuilder* builder, int dst_reg, int mem_reg, int displacement);
 
+void x86_emit_store_rip(MachineBuilder* builder, int src_reg, u32* out_fixup_address, X86ModeFlags flags);
 void x86_emit_store(MachineBuilder* builder, int src_reg, int mem_reg, int displacement);
 
-void x86_emit_mov(MachineBuilder* builder, int dst_reg, int src_reg, X86ModeFlags flags);
 
 void x86_emit_lea(MachineBuilder* builder, int dst_reg, int mem_reg, int displacement);
 void x86_emit_lea_rip(MachineBuilder* builder, int dst_reg, u32* out_fixup_address);
+
+void x86_emit_mov(MachineBuilder* builder, int dst_reg, int src_reg, X86ModeFlags flags);
 
 // The reason we don't use this is because it sets the lower byte of the register
 // and doesn't clear the higher bytes. not useful if we want to load a fresh small immediate.

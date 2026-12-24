@@ -55,8 +55,16 @@ bool objfile_from_program(ObjectContext* context, IRProgram* ir_program, Machine
         objsec->data = irsec->data; // @TODO Memory leak, unexpected reference to someone elses memory! Mark/destroy IRProgram if we dont want to duplicate the memory.
         objsec->data_len = irsec->data_len;
         objsec->data_max = irsec->data_cap;
-        // objsec->flags = ; // @TODO Handle flags
-        // objsec->relocations = ;
+        
+        if (string_equal_cstr(cstr(objsec->name), ".text")) {
+            objsec->flags = OBJSEC_INITIALIZED | OBJSEC_EXECUTABLE;
+        } else if (string_equal_cstr(cstr(objsec->name), ".bss")) {
+            objsec->flags = OBJSEC_WRITEABLE;
+        } else if (string_equal_cstr(cstr(objsec->name), ".rodata")) {
+            objsec->flags = OBJSEC_INITIALIZED;
+        } else {
+            objsec->flags = OBJSEC_INITIALIZED | OBJSEC_WRITEABLE;
+        }
 
         array_push(&objfile->symbols, (ObjectSymbol*)NULL);
         ObjectSymbol* objsym = array_getptr(&objfile->symbols, objfile->symbols.len-1);
@@ -81,8 +89,7 @@ bool objfile_from_program(ObjectContext* context, IRProgram* ir_program, Machine
         default: ASSERT(false);
     }
     textSection->name = string_clone_cptr(".text");
-    // textSection->flags // @TODO Flags
-    // textSection->relocations
+    textSection->flags = OBJSEC_INITIALIZED | OBJSEC_EXECUTABLE;
 
     int totalSize = 0;
     for (int i = 0; i < machine_program->functions.len; i++) {
@@ -106,6 +113,7 @@ bool objfile_from_program(ObjectContext* context, IRProgram* ir_program, Machine
         objsym->name = string_clone_cstr(cstr(irfunc->name));
         objsym->sectionId = textSectionIndex;
         objsym->sectionOffset = writeHead;
+        objsym->size = macfunc->code_len;
 
         memcpy(textSection->data + writeHead, macfunc->code, macfunc->code_len);
         writeHead += macfunc->code_len;
@@ -628,25 +636,26 @@ void generate_elf(ObjectContext* context) {
 
         int sh_type = 0;
         int sh_flags = 0;
-        if (string_equal_cstr(cstr(objsec->name), ".text")) {
+        if (objsec->flags & OBJSEC_INITIALIZED) {
             sh_type = SHT_PROGBITS;
-            sh_flags = SHF_ALLOC | SHF_EXECINSTR;
-        } else if (string_equal_cstr(cstr(objsec->name), ".bss")) {
-            sh_type = SHT_NOBITS;
-            sh_flags = SHF_ALLOC | SHF_WRITE;
-        } else if (string_equal_cstr(cstr(objsec->name), ".rodata")) {
-            sh_type = SHT_PROGBITS;
-            sh_flags = SHF_ALLOC;
         } else {
-            sh_type = SHT_PROGBITS;
-            sh_flags = SHF_ALLOC | SHF_WRITE;
+            sh_type = SHT_NOBITS;
         }
+        if (objsec->flags & OBJSEC_WRITEABLE) {
+            sh_flags |= SHF_WRITE;
+        }
+        if (objsec->flags & OBJSEC_EXECUTABLE) {
+            sh_flags |= SHF_EXECINSTR;
+        }
+        // debug sections would not have this flag?
+        sh_flags |= SHF_ALLOC;
+
         ELF_SET(&section->sec,sh_type, sh_type);
         ELF_SET(&section->sec,sh_flags, sh_flags);
         ELF_SET(&section->sec,sh_addralign, objsec->alignment);
         ELF_SET(&section->sec,sh_size, objsec->data_len);
         
-        int relocationCount = 0;
+        int relocationCount = objsec->relocations.len;
 
         ELF_SET(&section->rela, sh_type, SHT_RELA);
         ELF_SET(&section->rela, sh_flags, 0);
@@ -716,7 +725,6 @@ void generate_elf(ObjectContext* context) {
             
         int numberOfSymbols = 1; // null symbol
         numberOfSymbols += objfile->symbols.len;
-        // numberOfSymbols += atomic_array_size(&context->ir_program->variables);
 
         ELF_SET(&symtab_section, sh_size, numberOfSymbols * symbolSize);
         
@@ -760,11 +768,7 @@ void generate_elf(ObjectContext* context) {
                 ELF_SET(&symbol, st_info, ELFX_ST_INFO(bind, STT_FUNC));
                 ELF_SET(&symbol, st_shndx, elfSection->sec_index);
                 ELF_SET(&symbol, st_value, objsym->sectionOffset);
-                ELF_SET(&symbol, st_size,  0);
-                // @TODO I think size field for functions is necessary
-                //    for something. If so we can add optional size field to ObjectSymbol.
-                // ELF_SET(&symbol, st_size,  function->code_len);
-                // current_function_text_offset += function->code_len;
+                ELF_SET(&symbol, st_size,  objsym->size);
             } else if (objsym->type == SYMBOL_SECTION) {
                 ElfSection* elfSection = &elfSections[objsym->sectionId];
 
@@ -787,10 +791,8 @@ void generate_elf(ObjectContext* context) {
 
         ASSERT(next_symbol_index == numberOfSymbols);
 
-        
         ELF_SET(&symbol_strtab_section, sh_size, fileOffset - fileOffset_strtab);
     }
-
     
     switch (target_arch) {
         case BASIN_TARGET_ARCH_i386:
@@ -803,7 +805,6 @@ void generate_elf(ObjectContext* context) {
         } break;
         default: ASSERT(false);
     }
-
     
     fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
 
@@ -811,11 +812,19 @@ void generate_elf(ObjectContext* context) {
         ObjectSection* objsec = array_getptr(&objfile->sections, si);
         ElfSection* section = &elfSections[si];
 
-        fs__write(handle, fileOffset, objsec->data, objsec->data_len);
-        ELF_SET(&section->sec, sh_offset, fileOffset);
-        fileOffset += objsec->data_len;
-
         fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
+
+        if (objsec->data_len > 0) {
+            fs__write(handle, fileOffset, objsec->data, objsec->data_len);
+            ELF_SET(&section->sec, sh_offset, fileOffset);
+            fileOffset += objsec->data_len;
+        }
+        
+        fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
+
+        if (objsec->relocations.len > 0) {
+            ELF_SET(&section->rela, sh_offset, fileOffset);
+        }
 
         for (int ri = 0; ri < array_size(&objsec->relocations); ri++) {
             ObjectRelocation* objrel = array_getptr(&objsec->relocations, ri);
@@ -877,6 +886,7 @@ void generate_elf(ObjectContext* context) {
         }
     }
 
+    fileOffset = (fileOffset + 15) & ~(size_t)15; // 16-byte alignment
 
     fs__write(handle, fileOffset_sections + 0 * sectionSize, ELF_PTR(&null_section), sectionSize);
     fs__write(handle, fileOffset_sections + sectionIndex_secstrtab * sectionSize, ELF_PTR(&section_strtab_section), sectionSize);

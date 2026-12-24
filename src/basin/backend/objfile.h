@@ -19,9 +19,9 @@ typedef struct {
 DEF_ARRAY(ObjectRelocation)
 
 typedef enum {
-    OBJSEC_ALLOCATED,
-    OBJSEC_WRITEABLE,
-    OBJSEC_EXECUTABLE,
+    OBJSEC_INITIALIZED = 0x1,
+    OBJSEC_WRITEABLE   = 0x2,
+    OBJSEC_EXECUTABLE  = 0x4,
 } ObjectSectionFlags;
 
 typedef struct {
@@ -45,7 +45,7 @@ typedef struct {
     int              sectionId;
     int              sectionOffset;
     ObjectSymbolType type;
-
+    int              size; // Optional but good to provide if possible. GDB and disassemblers can now the size of the function and how much to disassemble. (if debug info is available then that can be used instead BUT IF NOT, size is quite nice)
 } ObjectSymbol;
 
 

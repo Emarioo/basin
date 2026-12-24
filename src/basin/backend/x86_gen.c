@@ -224,6 +224,33 @@ void x86_emit_sub_imm(MachineBuilder* builder, int reg, int immediate) {
     builder_emit4(builder, immediate);
 }
 
+void x86_emit_load_rip(MachineBuilder* builder, int dst_reg, u32* out_fixup_address, X86ModeFlags flags) {
+    EMIT_PRELUDE()
+    
+    X86ModeFlags regSize = flags & X86_REG_SIZE_MASK;
+
+    int extra_flags = 0;
+    int opcode = OPCODE_MOV_REG_RM;
+    if (regSize == X86_REG_SIZE_8) {
+        extra_flags = PREFIX_REXW;
+    } else if (regSize == X86_REG_SIZE_1) {
+        opcode = OPCODE_MOV_REG8_RM8;
+    } else if (regSize == X86_REG_SIZE_2) {
+        builder_emit1(builder, PREFIX_16BIT);
+    } else if (regSize == X86_REG_SIZE_4) {
+        // default values are good.
+    } else {
+        ASSERT(false);
+    }
+
+    maybe_emit_prefix(builder, extra_flags, dst_reg, 0);
+
+    builder_emit1(builder, OPCODE_MOV_REG_RM);
+    
+    emit_modrm_rip32(builder, CLAMP_EXT_REG(dst_reg), 0);
+    *out_fixup_address = builder_buffer_size(builder) - 4;
+}
+
 void x86_emit_load(MachineBuilder* builder, int dst_reg, int mem_reg, int displacement) {
     EMIT_PRELUDE()
 
